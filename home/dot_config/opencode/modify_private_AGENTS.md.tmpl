@@ -13,7 +13,11 @@ clean, checkout, restore, and worktree changes), use `question` to get my
 explicit authorization for that operation. Read-only Git operations are fine.
 Before a commit, present at least two candidate commit messages that follow
 this repo's Release Please Conventional Commit conventions, then ask me to
-choose one with `question`. Permission prompts do not replace this decision."""
+choose one with `question`. Permission prompts do not replace this decision.
+Before `terraform apply` or `terraform destroy` (or a `tf`, `tofu`, or
+`terragrunt` equivalent), use `question` to get my explicit authorization,
+showing the directory, backend or workspace, and command. Approval covers that
+run only. Permission prompts and Auto approvals do not replace this decision."""
 
 SEARCH_START = "<!-- dotfiles:shell-search:start -->"
 SEARCH_END = "<!-- dotfiles:shell-search:end -->"

@@ -234,6 +234,16 @@ changes, ask. The managed global OpenCode instructions also require an explicit
 `question` decision before Git mutations. Before a commit they require at least
 two Release Please Conventional Commit message candidates and a user selection.
 Credential files and recursive removal commands remain denied.
+Terraform validation and linters are allowed, while `plan`, `apply`, and
+`destroy` ask; the managed instructions add a `question` decision before
+`apply` or `destroy`, because Auto approves plain asks. Terraform state files
+and the Terraform CLI credentials file are denied, `.tfvars` reads ask, and
+`.env.example`, `.env.sample`, and `.env.template` files are readable. `rg` is
+allowed except for its command-running `--pre` and `--hostname-bin` flags. The
+recursive removal denials match `rm` as a whole word, so flags such as
+`terraform fmt -recursive` are not blocked. The policy is seeded only into a
+config that has no `permissions` array; an existing array keeps its own rules,
+so copy later seed changes into it by hand.
 
 `cli.json` enables session tabs and uses `Ctrl+G` as a 1500 ms leader.
 Chezmoi merge-manages it, so settings changed with **Open settings** persist;
