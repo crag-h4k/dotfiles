@@ -20,6 +20,10 @@ workflows reference for changes to planning, installation, backup, or recovery.
   refreshes and one installation call per component.
 - Report unknown/unresolved candidates honestly. Do not label every floating
   dependency an update or infer installation success from a transaction marker.
+- Run chezmoi-driven npm work with `NPM_CONFIG_MIN_RELEASE_AGE=0`, exported in
+  `common.sh` and in each entrypoint that does not source it. The override is
+  process-scoped and replaces an inherited value. Never write the user's npm
+  config, and do not add per-package release-age exceptions.
 - Existing Git externals need cleanliness and safe fast-forward checks before
   updates. Skill externals retain immutable URLs and per-file checksums.
 
@@ -52,3 +56,8 @@ final aggregate result must report that failure.
 
 Authoring generators must remain separate from installation. Update their
 committed output when the inputs change and use their check mode in validation.
+
+AI runtime concurrency is grouped by installation prefix. Keep Copilot, SSH MCP,
+and Caveman serial in `~/.local`, finish native/Node/uv bootstrap first, and join
+all runtime groups before Git updates and the aggregate summary. Preserve the
+approved plan, per-group logs, failure counts, and process-group cancellation.

@@ -64,7 +64,9 @@ The bootstrap:
 
 1. Installs chezmoi and clones the source into
    `~/.local/share/chezmoi/`.
-1. Opens the component, sub-feature, palette, and install-mode pickers.
+1. Opens the component, sub-feature, palette, and install-mode pickers. A
+   `worktrees` checkbox on the Git page and a `workspace` checkbox on the AI page
+   each open one editor for where worktrees and the agent workspace live.
 1. Shows the deduplicated package plan before anything mutates a package
    manager.
 1. Backs up managed files and nearby local state under
@@ -124,7 +126,7 @@ checkout dirty.
 | [Agent skills](docs/agent-skills.md) | Cross-harness layout, invocation policy, immutable pins, and threat boundaries |
 | [Agent guidance](docs/agent-guidance.md) | Repository instructions, maintenance workflows, and recorded decisions |
 | [Architecture](docs/architecture.md) | Source-root boundaries, ownership, and rendered paths |
-| [Operation](docs/operation.md) | Daily chezmoi work, tmux behavior, statuslines, and removal |
+| [Operation](docs/operation.md) | Daily chezmoi work, worktree and agent directories, tmux behavior, statuslines, and removal |
 | [Neovim](docs/neovim.md) | Lazy, Mason, LSPs, linters, and local revision state |
 | [Gitleaks](docs/gitleaks.md) | Editor warnings, project allowlists, exclusions, and prek enforcement |
 | [Notifications](docs/notifications.md) | tmux-native process and Claude/Codex attention cues |
@@ -145,8 +147,8 @@ adopting this entire workstation's personality:
   dependency-aware sub-agent runs with a live graph and step conversations in a side panel.
 
 Both are published on npm. Dotfiles follows each package's `latest` tag rather
-than pinning a version; OpenCode checks for new versions, but installs them only
-when you run a plugin update.
+than pinning a version. OpenCode checks for new versions on startup and every 24
+hours, then installs and reloads them on its own.
 Follow their READMEs for standalone installation or local development from a checkout.
 
 <!--

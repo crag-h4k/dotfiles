@@ -8,6 +8,12 @@ set -euo pipefail
 # (e.g. package-plan.sh) regardless of the caller's working directory.
 _COMMON_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
+# Chezmoi-driven npm work must see freshly published releases, so it bypasses
+# the user's release-age cooldown. This is a process-environment override that
+# replaces any inherited value for the installers and their children; no npm
+# config file is written, and other npm use keeps the user's policy.
+export NPM_CONFIG_MIN_RELEASE_AGE=0
+
 die() { printf 'dotfiles: %s\n' "$*" >&2; exit 1; }
 info() { printf '==> %s\n' "$*"; }
 warn() { printf 'WARN: %s\n' "$*" >&2; }
@@ -93,7 +99,7 @@ package_plan_signature() {
             INSTALL_AI_COPILOT INSTALL_AI_OPENVIKING INSTALL_AI_SSH_MCP INSTALL_AI_CAVEMAN INSTALL_TERMINAL_GHOSTTY INSTALL_TERMINAL_ITERM2; do
             printf '%s=%s\n' "$flag" "${!flag:-false}"
         done
-        printf '%s\n' "${OPENCODE2_VERSION:-latest}" "${COPILOT_VERSION:-prerelease}" "${PREK_VERSION:-0.5.4}" "${OPENVIKING_VERSION:-0.4.23}"
+        printf '%s\n' "${OPENCODE2_VERSION:-latest}" "${COPILOT_VERSION:-prerelease}" "${PREK_VERSION:-0.5.4}" "${OPENVIKING_VERSION:-0.5.1.1}"
         cksum "$_COMMON_SH_DIR/package-plan.sh" "$_COMMON_SH_DIR/package-resolve.sh" "$_COMMON_SH_DIR/common.sh"
         cksum "$_COMMON_SH_DIR/../home/dot_config/opencode/npm-candidate.sh"
         for flag in "$_COMMON_SH_DIR/plan-neovim-packages.lua" "$_COMMON_SH_DIR/neovim-package-lib.lua" \
@@ -170,6 +176,40 @@ package_plan_resolve_deferred_git() {
     ' >"$deferred"
     if ! package_plan_confirm "$deferred" "Git packages resolved after bootstrap"; then
         awk -F '\t' 'BEGIN { OFS="\t" } { $3="blocked"; $9="resolved Git plan was not approved"; print }' \
+            "$deferred" >"$merged"
+        cat "$merged" >"$deferred"
+    fi
+    awk -F '\t' 'NR == FNR { rows[$1 FS $2]=$0; next }
+        { key=$1 FS $2; if (key in rows) print rows[key]; else print }
+    ' "$deferred" "$DOTFILES_PACKAGE_PLAN" >"$merged"
+    mv "$merged" "$DOTFILES_PACKAGE_PLAN"
+    rm -f "$deferred"
+}
+
+package_plan_resolve_deferred_ssh_mcp() {
+    local source name status policy origin probe current target reason deferred merged
+    local -a _records=()
+    while IFS=$'\t' read -r source name status policy origin probe current target reason; do
+        if [[ "$source" == npm && "$name" == ssh-mcp && "$status" == check ]]; then
+            _records+=("$source"$'\t'"$name"$'\t'"$status"$'\t'"$policy"$'\t'"$origin"$'\t'"$probe")
+        fi
+    done <"$DOTFILES_PACKAGE_PLAN"
+    [[ "${#_records[@]}" -gt 0 ]] || return 0
+    # Node/npm may not exist when the initial plan is approved on a fresh host.
+    # Resolve only after bootstrap and ask again before installing that candidate.
+    # shellcheck source-path=SCRIPTDIR
+    # shellcheck source=package-resolve.sh
+    source "$_COMMON_SH_DIR/package-resolve.sh"
+    _resolve_records
+    deferred=$(mktemp "${DOTFILES_PACKAGE_PLAN}.ssh-mcp.XXXXXX") || return 1
+    merged=$(mktemp "${DOTFILES_PACKAGE_PLAN}.merged.XXXXXX") || { rm -f "$deferred"; return 1; }
+    printf '%s\n' "${_records[@]}" | awk -F '\t' 'BEGIN { OFS="\t" }
+        $3 == "check" || $3 == "blocked" { $3="blocked"; $9="SSH MCP version unavailable after Node bootstrap" }
+        { print }
+    ' >"$deferred"
+    if package_plan_needs_confirmation "$deferred" &&
+        ! package_plan_confirm "$deferred" "SSH MCP resolved after Node bootstrap"; then
+        awk -F '\t' 'BEGIN { OFS="\t" } { $3="blocked"; $9="resolved SSH MCP version was not approved"; print }' \
             "$deferred" >"$merged"
         cat "$merged" >"$deferred"
     fi

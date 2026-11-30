@@ -49,7 +49,7 @@ repos:
         exclude: |
           (?x)^(
             home/dot_zshrc$|
-            home/dot_zshenv$|
+            home/dot_zshenv\.tmpl$|
             home/dot_zsh/aliases$|
             home/dot_zsh/custom/functions/.*\.zsh$
           )$
@@ -109,21 +109,21 @@ repos:
         entry: python3 -m unittest tests/test_telemetry_env.py
         language: system
         pass_filenames: false
-        files: ^(home/dot_zshenv|tests/test_telemetry_env\.py)$
+        files: ^(home/(dot_zshenv\.tmpl|\.chezmoitemplates/dotfiles-dir)|tests/test_telemetry_env\.py)$
 
       - id: test-zshrc-migration
         name: python (backed-up redundant zshrc PATH tail)
         entry: python3 -m unittest tests/test_zshrc_migration.py
         language: system
         pass_filenames: false
-        files: ^(home/(dot_zshrc|dot_zshenv|\.chezmoiscripts/run_before_00-backup\.sh)|scripts/normalize-zshrc\.py|tests/test_zshrc_migration\.py)$
+        files: ^(home/(dot_zshrc|dot_zshenv\.tmpl|\.chezmoiscripts/run_before_00-backup\.sh)|scripts/normalize-zshrc\.py|tests/test_zshrc_migration\.py)$
 
       - id: test-claude-skills-migration
         name: python (Claude skill root migration)
         entry: python3 -m unittest tests/test_claude_skills_migration.py
         language: system
         pass_filenames: false
-        files: ^(home/(\.chezmoiignore|\.chezmoiscripts/run_before_00-backup\.sh|dot_claude/symlink_skills)|scripts/migrate-claude-skills\.py|tests/test_claude_skills_migration\.py)$
+        files: ^(home/(\.chezmoiignore|\.chezmoiremove|\.chezmoiscripts/run_before_00-backup\.sh|dot_claude/symlink_skills)|scripts/migrate-claude-skills\.py|tests/test_claude_skills_migration\.py)$
 
       - id: test-caveman
         name: python (Caveman private config and user services)
@@ -160,6 +160,13 @@ repos:
         pass_filenames: false
         files: ^(home/dot_local/(bin/executable_openvikingctl|share/dotfiles/openviking/readonly_history_import\.py)|tests/test_openviking_import\.py)$
 
+      - id: test-openviking-memory-sources
+        name: python (OpenViking file-memory import and OpenCode 2 export)
+        entry: python3 -m unittest tests/test_openviking_memory_sources.py
+        language: system
+        pass_filenames: false
+        files: ^(home/dot_local/(bin/executable_openvikingctl|share/dotfiles/openviking/readonly_memory_sources\.py)|tests/test_openviking_memory_sources\.py)$
+
       - id: test-openviking-permissions
         name: node test (OpenViking permissions across agent modes)
         entry: node --test tests/test_openviking_permissions.mjs
@@ -172,7 +179,7 @@ repos:
         entry: python3 -m unittest tests/test_agent_skills.py
         language: system
         pass_filenames: false
-        files: ^((.*/)?AGENTS\.md|docs/agent-(skills|guidance)\.md|home/(\.chezmoi(ignore|external\.toml)|dot_(agents|claude)/skills/.*|dot_config/opencode/(agents/ricer|commands/(dotfiles|handoff|humanize|unslop|publish|pr-watch|worktree))\.md|dot_local/share/agent-skills/.*)|scripts/validate-agent-skills\.py|tests/test_agent_skills\.py)$
+        files: ^((.*/)?AGENTS\.md|docs/agent-(skills|guidance)\.md|home/(dot_zshenv\.tmpl|\.chezmoi(ignore|external\.toml)|dot_(agents|claude)/skills/.*|dot_config/opencode/((agents/ricer|commands/(dotfiles|handoff|humanize|unslop|publish|pr-watch|worktree))\.md|modify_private_AGENTS\.md\.tmpl)|dot_local/share/agent-skills/.*)|scripts/validate-agent-skills\.py|tests/test_agent_skills\.py)$
 
       - id: luacheck
         name: luacheck
@@ -190,7 +197,7 @@ repos:
         entry: scripts/validate-templates.sh
         language: script
         pass_filenames: false
-        files: ^(home/(\.chezmoiexternal\.toml|\.chezmoi(ignore|\.toml\.tmpl)|\.chezmoiscripts/run_after_00-install\.sh\.tmpl|dot_gitconfig|dot_claude/modify_settings\.json\.tmpl|dot_codex/modify_private_config\.toml\.tmpl|dot_config/notify/(notify\.yaml\.tmpl|sounds/.*))|home/\.chezmoidata/palettes\.yaml|scripts/(confirm-install|package-plan|validate-templates)\.sh)$
+        files: ^(home/(\.chezmoiexternal\.toml|\.chezmoi(ignore|\.toml\.tmpl)|\.chezmoitemplates/.*|\.chezmoiscripts/run_after_(00-install|02-ensure-dirs)\.sh\.tmpl|dot_zshenv\.tmpl|dot_gitconfig|dot_claude/modify_settings\.json\.tmpl|dot_codex/modify_private_config\.toml\.tmpl|dot_config/notify/(notify\.yaml\.tmpl|sounds/.*))|home/\.chezmoidata/palettes\.yaml|scripts/(confirm-install|package-plan|validate-templates)\.sh)$
 
       - id: zsh-syntax
         name: zsh syntax (zsh -n)
@@ -198,8 +205,9 @@ repos:
         language: script
         # ShellCheck cannot parse zsh and excludes home/dot_zsh/, so without this
         # these files have no syntax gate at all. Templates are skipped: they are
-        # not valid zsh until chezmoi renders them.
-        files: ^home/(dot_zshrc|dot_zshenv|dot_zsh/(aliases|custom/.*\.(zsh|zsh-theme))|dot_local/bin/executable_opencode2|dot_tmux/bin/executable_tpm-local-policy)$
+        # not valid zsh until chezmoi renders them. scripts/validate-templates.sh
+        # renders home/dot_zshenv.tmpl and runs zsh -n on the result.
+        files: ^home/(dot_zshrc|dot_zsh/(aliases|custom/.*\.(zsh|zsh-theme))|dot_local/bin/executable_opencode2|dot_tmux/bin/executable_tpm-local-policy)$
         exclude: \.tmpl$
 
       - id: typescript-syntax
@@ -251,6 +259,13 @@ repos:
         pass_filenames: false
         files: ^(home/dot_config/opencode/v2-plugins/agent-catalog/.*|tests/test_opencode_agent_catalog\.mjs)$
 
+      - id: test-opencode-attention-tabs
+        name: node test (opencode attention tabs)
+        entry: node --test tests/test_opencode_attention_rank.mjs tests/test_opencode_attention_tabs.mjs
+        language: system
+        pass_filenames: false
+        files: ^(home/dot_config/opencode/v2-plugins/attention-tabs/.*|tests/test_opencode_attention_(rank|tabs)\.mjs)$
+
       - id: test-opencode-demo
         name: node test (opencode demo)
         entry: node --test tests/test_opencode_demo.mjs
@@ -289,7 +304,32 @@ repos:
         language: node
         additional_dependencies: ['bats@1.13.0']
         pass_filenames: false
-        files: ^(home/\.chezmoi\.toml\.tmpl|tests/test_palette_init\.bats)$
+        files: ^(home/(\.chezmoi\.toml\.tmpl|\.chezmoitemplates/dotfiles-dir)|tests/test_palette_init\.bats)$
+
+      - id: bats-user-dirs
+        name: bats (worktrees and agent directories)
+        entry: bats
+        args: [tests/test_user_dirs.bats]
+        language: node
+        additional_dependencies: ['bats@1.13.0']
+        pass_filenames: false
+        files: ^(home/(\.chezmoi\.toml\.tmpl|\.chezmoitemplates/dotfiles-dir|dot_zshenv\.tmpl|\.chezmoiscripts/run_after_02-ensure-dirs\.sh\.tmpl)|scripts/ensure-dirs\.sh|tests/(test_user_dirs\.bats|ctty_run\.py))$
+
+      - id: bats-git-wt
+        name: bats (git wt worktree helper)
+        entry: bats
+        args: [tests/test_git_wt.bats]
+        language: node
+        additional_dependencies: ['bats@1.13.0']
+        pass_filenames: false
+        files: ^(home/(dot_local/bin/executable_git-wt|\.chezmoiignore)|tests/test_git_wt\.bats)$
+
+      - id: test-ctty-run
+        name: python (terminal test deadlines)
+        entry: python3 -m unittest tests/test_ctty_run.py
+        language: system
+        pass_filenames: false
+        files: ^tests/(ctty_run|test_ctty_run)\.py$
 
       - id: python-package-run
         name: python (packageRun initialization trigger)
@@ -297,6 +337,13 @@ repos:
         language: system
         pass_filenames: false
         files: ^(home/(\.chezmoi\.toml\.tmpl|\.chezmoiexternal\.toml|\.chezmoiscripts/run_after_00-install\.sh\.tmpl|dot_zsh/aliases)|home/dot_config/(nvim/init\.lua|opencode/npm-candidate\.sh)|scripts/(common|confirm-install|install[^/]*|package-resolve)\.sh|scripts/(plan-neovim-packages|neovim-package-lib)\.lua|tests/test_package_run\.py)$
+
+      - id: test-parallel-ai-runtimes
+        name: python (parallel AI runtime installation)
+        entry: python3 -m unittest tests/test_parallel_ai_runtimes.py
+        language: system
+        pass_filenames: false
+        files: ^(scripts/(common\.sh|install[^/]*\.(sh|py))|tests/test_parallel_ai_runtimes\.py)$
 
       - id: pytest-notify
         name: pytest notify (modify_settings.json.tmpl)
@@ -319,7 +366,7 @@ repos:
         entry: uv run --with pytest --with json5 pytest tests/test_merge_opencode_config.py -v
         language: system
         pass_filenames: false
-        files: ^(home/dot_config/opencode/modify_opencode\.jsonc\.tmpl|tests/test_merge_opencode_config\.py)$
+        files: ^(home/(dot_config/opencode/modify_opencode\.jsonc\.tmpl|\.chezmoitemplates/dotfiles-dir)|tests/test_merge_opencode_config\.py)$
 
       - id: pytest-merge-opencode-cli
         name: pytest opencode cli.json (modify_private_cli.json.tmpl)
@@ -337,12 +384,12 @@ repos:
 
       - id: bats-notify
         name: bats (installer + notify + statusline + render-shim + package-plan + tooling)
-        entry: bats
+        entry: scripts/bats-files.sh
         args: [tests/test_confirm_install.bats, tests/test_install_gate.bats, tests/test_lib.bats, tests/test_process.bats, tests/test_statusline_command.bats, tests/test_render_modify_shim.bats, tests/test_package_plan.bats, tests/test_package_reconcile.bats, tests/test_package_git_plan.bats, tests/test_pinned_palette.bats, tests/test_neovim_package_plan.bats, tests/test_package_updates.bats, tests/test_git_externals.bats, tests/test_git_override.bats, tests/test_tooling.bats, tests/test_opencode_events.bats, tests/test_opencode2_wrapper.bats, tests/test_ai_setup_notice.bats]
         language: node
         additional_dependencies: ['bats@1.13.0']
         pass_filenames: false
-        files: ^(\.gitignore|config/linters/gitleaks\.toml|\.pre-commit-config\.yaml|home/dot_(gitconfig|config/notify/.*|config/opencode/(plugin/notify\.ts|(?:npm-candidate|executable_sync-runtime)\.sh)|config/nvim/(init\.lua|lua/gitleaks\.lua)|zsh/(aliases|custom/functions/notify-process\.zsh))|home/dot_claude/executable_statusline-command\.sh|home/dot_local/bin/executable_opencode2|scripts/(common|confirm-install|install[^/]*|ai-setup-notice|package-plan|package-resolve|neovim-update-lib|neovim-package-lib|plan-neovim-packages|update-neovim-packages)\.(sh|lua)|home/dot_claude/modify_settings\.json\.tmpl|home/dot_codex/modify_private_config\.toml\.tmpl|tests/pty_run\.py|tests/test_(confirm_install|install_gate|lib|process|statusline_command|render_modify_shim|package_plan|package_reconcile|package_git_plan|pinned_palette|neovim_package_plan|package_updates|git_externals|git_override|tooling|opencode_events|opencode2_wrapper|ai_setup_notice)\.bats|tests/test_neovim_update\.lua|tests/fixtures/.*)$
+        files: ^(\.gitignore|config/linters/gitleaks\.toml|\.pre-commit-config\.yaml|home/dot_(gitconfig|config/notify/.*|config/opencode/(plugin/notify\.ts|(?:npm-candidate|executable_sync-runtime)\.sh)|config/nvim/(init\.lua|lua/gitleaks\.lua)|zsh/(aliases|custom/functions/notify-process\.zsh))|home/dot_claude/executable_statusline-command\.sh|home/dot_local/bin/executable_opencode2|scripts/(bats-files|common|confirm-install|install[^/]*|ai-setup-notice|package-plan|package-resolve|neovim-update-lib|neovim-package-lib|plan-neovim-packages|update-neovim-packages)\.(sh|lua)|home/dot_claude/modify_settings\.json\.tmpl|home/dot_codex/modify_private_config\.toml\.tmpl|tests/(pty_run|tmux_client)\.py|tests/test_(confirm_install|install_gate|lib|process|statusline_command|render_modify_shim|package_plan|package_reconcile|package_git_plan|pinned_palette|neovim_package_plan|package_updates|git_externals|git_override|tooling|opencode_events|opencode2_wrapper|ai_setup_notice)\.bats|tests/test_neovim_update\.lua|tests/fixtures/.*)$
 
       - id: bats-tmux-startup
         name: bats (tmux startup config selection)

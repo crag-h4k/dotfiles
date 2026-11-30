@@ -10,6 +10,7 @@
   - [Shared agent skills](#shared-agent-skills)
   - [OpenViking](#openviking)
   - [OpenCode Sidequest](#opencode-sidequest)
+  - [OpenCode attention tabs](#opencode-attention-tabs)
   - [OpenCode V2 footer](#opencode-v2-footer)
   - [Terminal (Ghostty, iTerm2)](#terminal-ghostty-iterm2)
     - [Ghostty](#ghostty)
@@ -43,7 +44,7 @@ Components to install:
   2) tmux               tmux + plugins (tpm, resurrect, sensible, yank)
   3) Neovim             Neovim, lazy.nvim, language servers, linters
   4) Git                managed config and independent global ignore
-  5) AI tools           OpenCode V2, hooks, statusline, Copilot, CodeCompanion
+  5) AI tools           OpenCode V2, OpenViking, statusline, hooks, Copilot, CodeCompanion
   6) terminal emulators independent Ghostty and iTerm2 configuration
 
 Setup actions:
@@ -77,7 +78,11 @@ The component list in `home/.chezmoi.toml.tmpl` is the source of truth for both
 interfaces. Set `DOTFILES_NO_TUI=1` to force the numbered prompt.
 
 `theme` and `package mode` are init-time actions. They live outside
-`[data.components]` and reopen the relevant picker when selected.
+`[data.components]` and reopen the relevant picker when selected. The Git and AI
+submenus have one each, typed number `10` on both pages: `worktrees` opens the
+worktrees folder editor and `workspace` opens the agent workspace editor. They
+follow the same rule: never a component, never saved, and the numbers of the
+sub-features do not change.
 
 ### Sub-feature submenus (git, ai, terminal)
 
@@ -91,19 +96,42 @@ Git is in the default component set. AI and terminal configuration are opt-in.
 | --- | --- | --- | --- | --- |
 | `git` | `config` | `~/.gitconfig` | off | generic Git behavior plus an unmanaged `~/.gitconfig.override` include; creates an empty mode-600 override only when absent |
 | `git` | `ignore_global` | `~/.gitignore_global` | on | independent of the managed Git config |
+| `ai` | `opencode` | OpenCode V2 (`@opencode/cli`) + V2 config + notifier bridge | on when AI is selected | isolated npm prefix, managed wrapper, native permissions, and npm-latest statusline plugin |
+| `ai` | `openviking` | local memory runtime, user services, and starter profiles | off | actual configuration and memory remain unmanaged; optional official OpenCode plugin |
+| `ai` | `statusline` | `~/.claude/settings.json` + `~/.codex/config.toml` (merge) | off | Claude renderer plus a matching selected-palette Codex theme; keeps those files managed when notify hooks are off |
 | `ai` | `claude_hooks` | `~/.claude/settings.json` (merge) | off | merges the Claude notify hooks |
 | `ai` | `codex_hooks` | `~/.codex/config.toml` (merge) | off | merges the Codex notify hook + `tui.notifications` |
-| `ai` | `statusline` | `~/.claude/settings.json` + `~/.codex/config.toml` (merge) | off | Claude renderer plus a matching selected-palette Codex theme; keeps those files managed when notify hooks are off |
-| `ai` | `opencode` | OpenCode V2 (`@opencode/cli`) + V2 config + notifier bridge | on when AI is selected | isolated npm prefix, managed wrapper, native permissions, and npm-latest statusline plugin |
 | `ai` | `copilot` | GitHub Copilot CLI (`@github/copilot` npm, `prerelease` tag) | off | npm-only channel (no Homebrew/apt); binary into `~/.local`; needs Node 22+ |
-| `ai` | `openviking` | local memory runtime, user services, and starter profiles | off | actual configuration and memory remain unmanaged; optional official OpenCode plugin |
 | `ai` | `codecompanion` | CodeCompanion.nvim + `claude-agent-acp` bridge | off | selecting it also enables and installs the Neovim component |
 | `terminal` | `ghostty` | Ghostty config + quick-terminal dropdown | on | macOS and Linux |
 | `terminal` | `iterm2` | iTerm2 Dynamic Profiles | off | macOS only; hidden in the submenu on non-macOS (data key still emitted for column parity), also gated in `home/.chezmoiignore` |
 
 Gum preselects the parent's current sub-features on a re-init. A new parent uses
 its documented defaults. The typed submenu behaves the same way, with Enter
-accepting the defaults.
+accepting the defaults. The AI page lists `opencode`, `openviking`, and
+`statusline` first and `codecompanion` last, but each typed number is a saved
+token rather than a position, so the numbers keep their old meaning and show out
+of sequence:
+
+```text
+AI tools (enter numbers or keys):
+  4) opencode - OpenCode V2 + managed standalone wrapper + tmux notifier
+  8) openviking - local memory service + unmanaged starter configs
+  3) statusline - Claude token/context statusline + matching Codex theme
+  1) claude_hooks - Claude settings.json notify hooks
+  2) codex_hooks - Codex config.toml notify hook
+  5) copilot - GitHub Copilot CLI (npm @github/copilot; pulls in the copilot binary)
+  6) codecompanion - CodeCompanion.nvim assistant (also installs Neovim, Node + claude-agent-acp)
+  10) workspace - change the agent workspace folder (unchecked keeps it)
+  now: agent workspace $HOME/agents
+
+Enter (e.g. "1 3"), or press Enter for default (opencode)
+```
+
+An old saved `aiSelection` such as `1 4 8` still selects the same three
+features, and the retired `7` and `9` still migrate to `opencode`. The typed Git
+menu works the same way: `1) config`, `3) ignore_global`, and `10) worktrees`
+(the retired `2` migrates to `config`).
 
 Sub-feature descriptions use `/` instead of commas in the Gum option string.
 Gum treats commas as selection separators, which otherwise breaks preselection.
@@ -124,6 +152,24 @@ There is no separate submenu choice. A single canonical store under
 `~/.local/share/agent-skills` feeds per-skill links in `~/.agents/skills`.
 `~/.claude/skills` is a compatibility symlink to that root. A legacy real
 Claude skills directory is migrated only with explicit approval during apply.
+
+The same selection creates the agent workspace, `data.agentsDir` (default
+`$HOME/agents`), with its `plans/`, `specs/`, `drafts/`, `scripts/`, `tools/`,
+`scratch/`, and `tmp/` folders. `handoff` and other skills keep plans, specs,
+drafts, and handoffs there, and agents keep reusable scripts, installed tools,
+and throwaway work there. Worktrees have a sibling setting, `data.worktreesDir`
+(default `$HOME/worktrees`), that is created on every host regardless of
+selection. Both are exported from `~/.zshenv`.
+
+To change the agent workspace, check the `workspace` entry at the bottom of the
+AI page; for the worktrees folder, check `worktrees` at the bottom of the Git
+page. Each page shows its current folder in the header, and each entry starts
+unchecked. Checked, it opens one editor page with that path, pre-filled with the
+saved value, the env seed, or the default. Unchecked, nothing is asked. The
+entries are init-time actions, not sub-features: they are never saved, and they
+are not offered with `DOTFILES_NO_TUI`, without a terminal, or on a `cup`
+re-init. See
+[Worktree and agent directories](operation.md#worktree-and-agent-directories).
 
 Claude Code and CodeCompanion use the Claude compatibility root. Codex,
 OpenCode V2, and GitHub Copilot use the Agent Skills root. OpenCode may discover
@@ -161,7 +207,10 @@ under `~/.local/bin`.
 The OpenCode wrapper, Copilot CLI, and ACP bridge live in `~/.local/bin`. They are
 reachable by name only through the `zsh` component, which puts that directory on
 `PATH` (via `~/.zshenv`) and defines the `oc` / `oc2` / `oc2bg` aliases. With
-`zsh` deselected they are not on `PATH` by name and have no aliases.
+`zsh` deselected they are not on `PATH` by name and have no aliases. The same
+holds for `git wt`: the `git` component installs `~/.local/bin/git-wt`, and Git
+runs it as a subcommand only when that directory is on `PATH`. See
+[git wt](operation.md#git-wt).
 
 The managed `opencode2` wrapper launches interactive sessions with
 `--standalone`. `oc` and the temporary `oc2` alias use that default. `oc2bg`
@@ -184,7 +233,11 @@ unless an explicit method is present before `--`. Interactive launches add
 `--standalone` unless `--standalone`, `--server`, or
 `OPENCODE2_BACKGROUND_SERVICE=true` already chooses the server mode. Other
 subcommands pass through unchanged. The wrapper canonicalizes its paths and
-rejects a prefix whose binary resolves back to the managed wrapper.
+rejects a prefix whose binary resolves back to the managed wrapper. Except for
+`--version` and `--help`, it also points `TMPDIR` at the agent workspace's
+`tmp/` folder for the whole OpenCode process tree, including every command an
+agent runs, and prunes old files there in the background; see
+[OpenCode temp directory](operation.md#opencode-temp-directory).
 
 On npm 12 and newer, the installer explicitly allows `@opencode/cli`'s
 postinstall script, which replaces the package's placeholder launcher with the
@@ -197,8 +250,17 @@ The installer migrates `bin/opencode2` links into an older `releases/` layout
 before npm takes ownership. It retains the old release and restores its link
 if CLI verification or the matching runtime installation fails.
 
+A later install that succeeds without migrating anything deletes that old
+layout from the prefix: the `<version>-<epoch>.<pid>` trees under `releases/`
+and `plugin-runtime/releases/`, the `previous-` runtimes it moved aside, and
+`.stage.*` leftovers from interrupted runs. Anything else in those folders
+stays. A run that just moved the link, or replaced a `node_modules` link into
+`plugin-runtime/`, keeps the old trees until the next successful install.
+
 `~/.config/opencode/opencode.jsonc` is merge-managed. Chezmoi reasserts the
-schema, agent colors, Ricer's subagent mode, Plan handoff permissions, and the
+schema, agent colors, Ricer's subagent mode, Plan handoff permissions,
+`worktree.directory` (OpenCode's own worktrees go under `data.worktreesDir`; see
+[OpenCode worktrees](operation.md#opencode-worktrees)), and the
 `@latest` V2 registrations in a marked managed section. Local plugin entries
 remain after that section, with their order, options, and comments preserved.
 Managed object options also survive package-pin updates; competing registrations
@@ -211,7 +273,10 @@ Customized V1 policies remain untouched. Existing native V2 policies retain
 their local choices except generic `pre-commit *` and `prek *` hook allows are
 kept together, the generic
 `git worktree *` allow narrows to read-only `git worktree list *`, and the
-generic mutating Git deny rules become ask. Within `agents`, Build and Plan
+generic mutating Git deny rules become ask. A marked block in every native
+policy lets agents write in the agent workspace's `scripts/`, `tools/`, and
+`scratch/` folders without a prompt, ahead of the secret-file denials; see
+[Agent workspace](operation.md#agent-workspace). Within `agents`, Build and Plan
 colors, Ricer's mode, and Plan handoff rules are managed; other fields and
 comments survive unchanged. Ricer's public definition is a subagent under
 `~/.config/opencode/agents/ricer.md`, so it does not enter the Shift+Tab cycle.
@@ -233,6 +298,9 @@ Read-only Git commands are allowed; mutating Git operations, including worktree
 changes, ask. The managed global OpenCode instructions also require an explicit
 `question` decision before Git mutations. Before a commit they require at least
 two Release Please Conventional Commit message candidates and a user selection.
+Syncing a feature branch with its base is the one pre-approved exception: a
+fetch and a plain merge with the message `chore: merge <base> into <branch>`
+need no question, and a push of the result still does.
 Credential files and recursive removal commands remain denied.
 Terraform validation and linters are allowed, while `plan`, `apply`, and
 `destroy` ask; the managed instructions add a `question` decision before
@@ -245,14 +313,37 @@ recursive removal denials match `rm` as a whole word, so flags such as
 config that has no `permissions` array; an existing array keeps its own rules,
 so copy later seed changes into it by hand.
 
-`cli.json` enables session tabs and uses `Ctrl+G` as a 1500 ms leader.
-Chezmoi merge-manages it, so settings changed with **Open settings** persist;
-see [OpenCode terminal settings](operation.md#opencode-terminal-settings) for
-the enforced and seeded keys.
-`<leader>h` / `<leader>l` move between tabs. The
+The global instructions also carry a short soul block: how the agent should
+sound and what it holds to, such as answers that lead with the point, a working
+result over a green check, and caution scaled to what a change can break. It
+states character, not rules, and says that specific rules elsewhere win. OpenCode
+V2 loads only `AGENTS.md` files and the `instructions` array, so the block lives
+in the managed global `AGENTS.md` instead of a standalone `soul.md`. Its
+Continuity section, which has the agent save a correction to OpenViking the first
+time it is made, renders only when OpenViking is selected. Like the other marked
+blocks, apply rewrites the text between the markers and leaves the rest of the
+file alone.
+
+The agent suggests a fork for a side investigation that needs the existing
+conversation. For a new goal, it suggests a fresh chat and offers a short
+prompt to carry over what still matters. Follow-ups stay in the current chat.
+
+`cli.json` enables session tabs and keeps OpenCode's default `Ctrl+X` as a
+1500 ms leader. Chezmoi merge-manages it, so settings changed with **Open
+settings** persist; see
+[OpenCode terminal settings](operation.md#opencode-terminal-settings) for the
+enforced and seeded keys.
+Under the leader every direction key moves between tabs, so the same keys work
+whether the tabs are a top bar or a side column: `<leader>h`, `<leader>k`,
+`<leader>left` and `<leader>up` go to the previous tab, and `<leader>l`,
+`<leader>j`, `<leader>right` and `<leader>down` go to the next. The arrows and
+`<leader>t` give up OpenCode's pane-focus and terminal defaults for this, so
+dotfiles releases those bindings. The
 session-workflow CLI plugin uses Shift+Tab to cycle Build → Plan → Auto → Build
 for the current session. Before a session exists, the plugin yields Shift+Tab
-to OpenCode's native agent picker, so the first prompt need not start in Build.
+to OpenCode's native agent cycle, whose `agent.cycle` binding is seeded to
+`shift+tab`, so the first prompt need not start in Build. Custom or disabled
+native bindings survive apply.
 Auto is a primary agent with a red identity pill; Ricer remains available as
 a subagent rather than occupying a slot in this cycle. While a terminal client
 is open, Auto mirrors native `--auto`: it replies once to pending permission asks,
@@ -264,7 +355,21 @@ that client with the global `--auto` flag when using the per-session cycle.
 `<leader>t` opens the built-in session list. Native session tabs keep OpenCode's
 default ordering; automatic priority sorting is being developed separately.
 
-`Home` moves to the first message, freeing `Ctrl+G` for the leader.
+`Home` and `<leader>f` move to the first message; the second works on keyboards
+without a Home key. `Ctrl+G`, OpenCode's default for that action, is no longer
+bound.
+
+In the main prompt, Option+Enter sends and Enter inserts a newline. Both
+bindings are seeded in `cli.json`, and Ghostty's Enter bindings are untouched. See
+[OpenCode prompt submit keys](operation.md#opencode-prompt-submit-keys) for how
+the chord travels, the autocomplete gotcha, how a host can use Cmd+Enter, and
+how to opt out.
+
+Option also moves and deletes by word in the prompt: Option+Left and
+Option+Right, Option+Backspace, Option+fn+Delete, and Option+B, F, and D, with
+Alt in the same place on Linux. Those are OpenCode's native bindings and are not
+seeded; on macOS, Ghostty's Option keys act as Alt so the letter chords arrive.
+See [OpenCode Option word keys](operation.md#opencode-option-word-keys).
 
 ### OpenViking
 
@@ -294,13 +399,13 @@ when switching to the published packages.
 
 | Key or command | Action |
 | --- | --- |
-| `Ctrl+G`, then `B` | Show or hide the Sidequest panel |
-| `Ctrl+G`, then `P` | Open the panel or move focus between it and the session |
-| `Ctrl+G`, then `O` | Return from a step session to the DAG's origin |
+| `Ctrl+X`, then `B` | Show or hide the Sidequest panel |
+| `Ctrl+X`, then `P` | Open the panel or move focus between it and the session |
+| `Ctrl+X`, then `O` | Return from a step session to the DAG's origin |
 | `/dag` | Open the newest graph and focus the panel |
 | `/side-panel`, `/dag-origin` | Command alternatives for panel toggle and return |
 
-Dotfiles keeps `Ctrl+G` as the leader. The focus shortcut is a Sidequest plugin
+Dotfiles keeps OpenCode's default `Ctrl+X` as the leader. The focus shortcut is a Sidequest plugin
 option, not a custom entry under `keybinds`, which only accepts native command
 IDs. Existing `focusKey` options survive applies. Native session navigation
 bindings remain unchanged.
@@ -313,6 +418,71 @@ Sidequest's own panel and composer strip show DAG progress. Pillbox's optional
 Sidequest pill has no data adapter yet and stays disabled by default. See the
 Sidequest README for the unresolved step-message navigation and focus-return
 issues. Both npm packages must exist before deploying this integration.
+
+### OpenCode attention tabs
+
+Selecting `ai > opencode` includes `v2-plugins/attention-tabs`, a small local CLI
+plugin that makes tabs aware of what needs you. One OpenCode process hosts every
+session tab, so the plugin reads the tab list and each tab's whole session
+family, including subagents. It works without tmux. Only the pane tint needs
+tmux and the notifier.
+
+| Class | Rank | Source |
+| --- | --- | --- |
+| Permission or error | 4 | A pending permission in the tab or its subagents, or an `error` unread marker |
+| Question | 3 | A pending question form |
+| Completion | 2 | An `activity` unread marker |
+| Busy or idle | 0 | Never moves a tab |
+
+Furthest right is most urgent. Within a rank, the longest-waiting tab sits
+furthest right, so a tab that just changed lands on the left edge of its class.
+The wait is dated from the waiting session's own update time, so every TUI
+computes the same order from the same server state. Rank 0 tabs keep the order
+you gave them.
+
+| Surface | Behavior |
+| --- | --- |
+| Sorting | Off by default (`sort`). Moves only the tabs whose class changed, after a 300 ms trailing debounce. It never re-sorts the whole bar and pauses while a leader chord is pending |
+| Toast | A permission or question in another tab raises a toast. OpenCode adds its clickable Open action when that tab's root differs from the one on screen |
+| Banner | A clickable line above the prompt names the top-ranked other tab with a pending permission, question, or error. Unread completion markers do not leave a banner. Clicking it focuses that tab |
+| Jump | `attention.jump` (default `<leader>z`, `/attention-jump`, command palette) focuses the most urgent other tab. Repeat to step through the rest in rank order |
+| Pause | `attention.sort.pause` (`/attention-sort`, command palette) toggles sorting so you can drag a tab by hand |
+| tmux tint | Asks the notifier to tint the pane: `tint own <group>` for the tab in view, `tint elsewhere <group>` for another tab that is waiting on a permission, question, or error, `tint clear` for none. Another tab that only finished does not tint the pane, because with many tabs one is nearly always unread. The first state is always sent, so a tint an earlier process left is dropped, and the tint is cleared when the TUI exits. A tint for a waiting tab is held for 400 ms after the plugin starts, so the release of a controller it replaced on a reload cannot erase it. Applied on a change of state only, so a keypress that clears an own tint is not undone. See [notifications](notifications.md) |
+
+A tab that is active in any live TUI is never moved. Each TUI writes its active
+tab and a heartbeat to the plugin's shared storage, and every sorter skips the
+tabs in the union of the live entries. An entry stops counting once it is older
+than `activeTtlMs`, so a crashed TUI releases its tab.
+
+Set the options on the `./v2-plugins/attention-tabs` entry in `cli.json`:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `sort` | `false` | Reorder tabs by urgency. Seeded off |
+| `jumpKey` | `<leader>z` | Chord for `attention.jump`. `false` or `"none"` leaves it unbound. Seeded |
+| `toast` | `true` | Toast for another tab's permission or question |
+| `banner` | `true` | Banner above the prompt |
+| `tmuxSink` | `true` | Tint the tmux pane through the notifier |
+| `notifierCommand` | `~/.config/notify/opencode-events.sh` | The command the tint calls |
+| `debounceMs` | `300` | Trailing debounce before a sort |
+| `activeTtlMs` | `15000` | How long another TUI's active tab stays pinned without a heartbeat |
+| `debugLog` | none | A file path; appends one JSON line per decision for diagnosis |
+
+The tint runs only when `tmuxSink` is true, `$TMUX` and `$TMUX_PANE` are set, and
+`notifierCommand` exists and is executable. Otherwise it does nothing and the rest
+keeps working. The command is started detached with its output ignored and is never
+awaited.
+
+Sorting ships off. An earlier sorter was disabled over a focus problem on macOS
+that no headless test reproduces, and this version has not been checked on that
+machine. In an isolated tmux session with a stand-in tab, moving a tab left focus
+with the same session. Turn `sort` on after you have watched a move on your own
+terminal. A click on the banner and the pane tint were confirmed with synthetic
+mouse events in isolated tmux; the real Ghostty click is a manual check.
+
+The older `plugins/priority-tabs` experiment is gone. Its viewed-time tiebreak
+reordered every tab you visited and is the likely cause of its focus bug, so
+nothing replaced it.
 
 ### OpenCode V2 footer
 
@@ -361,11 +531,18 @@ On existing hosts, `home/.chezmoiremove` deletes the old local footer
 (`v2-plugins/statusline`) and its `plugin/` quota helpers, and the `cli.json`
 merge drops their registrations.
 
-The local CLI plugins (the agent catalog and `/demo`) import `@opencode/plugin`,
+The local CLI plugins (the agent catalog, attention tabs, and `/demo`) import `@opencode/plugin`,
 OpenTUI, and Solid. `sync-runtime.sh` installs versions matching the CLI into
 `~/.config/opencode/node_modules`. Package mode runs it, and the `opencode2`
 wrapper reruns it at launch, where it exits early once the versions match.
 Chezmoi does not track that tree.
+
+Older releases pinned that runtime with a managed `package.json` and
+`package-lock.json` in `~/.config/opencode`. Left behind, they make `npm ls`
+and `npm audit` describe the old pins, and a plain `npm install` there would
+downgrade the runtime. `home/.chezmoiremove` deletes them on apply while they
+still carry the retired `dotfiles-opencode-runtime` name. OpenCode lets you keep
+your own `package.json` in that folder, and one with any other name stays.
 
 Selecting `ai.opencode` includes this footer. The separate `ai.statusline`
 selection controls Claude's statusline and Codex's theme.
@@ -475,12 +652,14 @@ Lazy plugin, Treesitter parser, Mason package, and selected Zsh or tmux Git
 checkout with its installed and candidate version or revision. Current items
 are skipped; metadata failures appear under `Could not check`.
 
-Floating npm candidates use npm's age-aware resolution, so a preview does not
-pin a fresh release that the user's release-age window would reject. OpenCode
-uses an `@opencode/*` exception for its exact CLI and platform release family.
-Runtime synchronization also exempts `@opentui/*` when resolving the SDK's
-declared peers, so a required same-day OpenTUI release is not rejected. Other
-packages retain the configured release-age window.
+Floating npm candidates resolve through `npm outdated`, which honors npm's date
+filters, with `NPM_CONFIG_MIN_RELEASE_AGE=0` set in the process environment.
+Chezmoi-driven npm work therefore sees the newest release despite a release-age
+cooldown in the user's npm config, and the preview shows the version the
+installer will fetch. The override applies to the package plan, every npm
+installer, and runtime synchronization; it never edits `~/.npmrc`, and npm run
+outside these entrypoints keeps the user's policy. See
+[OpenCode updates](operation.md#opencode-updates).
 
 Native discovery refreshes registry metadata and Git objects without installing
 packages or changing checked-out files. Parser candidates come from the planned
@@ -576,9 +755,80 @@ template.
 The selected palette lands at `~/.config/ghostty/themes/dotfiles.conf`. Hack
 Nerd Font Mono provides the prompt and tmux glyphs.
 
+On macOS both Option keys act as Alt (`macos-option-as-alt = true`), so
+Option+B, Option+F, and Option+D reach zsh and OpenCode as word keys on any
+keyboard layout. Neither key then types accented or special characters. Set
+`macos-option-as-alt` to `left`, `right`, or `false` in
+`~/.config/ghostty/override.conf` to choose differently on one machine; see
+[OpenCode Option word keys](operation.md#opencode-option-word-keys). Linux sets
+nothing, because Alt already arrives as Alt.
+
 A top-aligned, 40% quick terminal toggles with Command+backtick on macOS or
 Control+backtick on Linux. macOS needs Accessibility permission. Linux needs a
 desktop that implements the XDG GlobalShortcuts portal.
+
+On macOS the toggle is a global keybind served by the running Ghostty process,
+so it does nothing until Ghostty is up. A managed LaunchAgent,
+`~/Library/LaunchAgents/io.github.crag-h4k.dotfiles.ghostty.plist`, starts it at
+login with `open -g -b com.mitchellh.ghostty --args --initial-window=false`:
+no window, no focus grab, just the toggle. It loads at the next login. Load it
+now with:
+
+```zsh
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/io.github.crag-h4k.dotfiles.ghostty.plist
+```
+
+Turn it off without touching the source (launchd remembers this across applies):
+
+```zsh
+launchctl disable "gui/$(id -u)/io.github.crag-h4k.dotfiles.ghostty"
+```
+
+The flag applies only to the launch the agent performs. If Ghostty is already
+running, `open` leaves it alone, and opening Ghostty by hand while it is not
+running gives you a normal window.
+
+Native autohide is off on macOS. Ghostty's `quick-terminal-autohide` hides the
+dropdown on any loss of key focus, and system helpers such as Notification
+Center and `CoreServicesUIAgent` take key focus for a few milliseconds with no
+app switch, so the dropdown used to vanish at random. A second agent,
+`io.github.crag-h4k.dotfiles.ghostty-quick-hide`, runs
+`~/.local/bin/ghostty-quick-hide` (a JavaScript for Automation script, so there
+is nothing to build). It hides the dropdown on two real signals:
+
+- Another regular app, one with a Dock icon, becomes active. That covers
+  Cmd+Tab and clicks into a different app. Background helpers never count.
+- A mouse button goes down outside the dropdown. That covers clicking back into
+  the app you summoned it from, which never lost activation, so no activation
+  event fires for it.
+
+The hide is Ghostty's own `toggle_quick_terminal` action sent over AppleScript,
+so it needs no Accessibility permission, and it does not depend on which key
+opens the dropdown. It does need Ghostty 1.3 or newer with `macos-applescript`
+left at its default of `true`.
+
+The first hide asks macOS whether `osascript` may control Ghostty. Allow it, or
+the dropdown will not hide when you click away (System Settings, Privacy &
+Security, Automation). The agent logs to `~/Library/Logs/ghostty-quick-hide.log`.
+Run the script by hand with `--dry-run` to log what it would hide, or `--trace`
+to log every activation and click. Clicking a regular Ghostty window does not
+hide the dropdown, because the script ignores Ghostty's own activations.
+
+Load both agents now instead of waiting for the next login:
+
+```zsh
+for label in ghostty ghostty-quick-hide; do
+  launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/io.github.crag-h4k.dotfiles.$label.plist
+done
+```
+
+To go back to Ghostty's native autohide, set `quick-terminal-autohide = true`
+in `override.conf` and stop the hide agent, or the two will both fire:
+
+```zsh
+launchctl bootout "gui/$(id -u)/io.github.crag-h4k.dotfiles.ghostty-quick-hide"
+launchctl disable "gui/$(id -u)/io.github.crag-h4k.dotfiles.ghostty-quick-hide"
+```
 
 On macOS, Ghostty can also read
 `~/Library/Application Support/com.mitchellh.ghostty/config`. These dotfiles
@@ -632,6 +882,17 @@ a `~/Library` tree or machine state such as window positions, bookmarks, and
 updater timestamps.
 
 Dynamic Profiles are read-only in the iTerm2 interface. Edit the JSON source.
+
+Both profiles send Esc+ from the left and the right Option key
+(`Option Key Sends` and `Right Option Key Sends` are 2), so Option+B, Option+F,
+Option+D, Option+Backspace, and Option+Enter reach OpenCode and zsh as Alt, the
+same bytes Ghostty sends. They also set `Treat Option as Alt` (iTerm2's "Treat
+option as Alt for special keys like arrows"), so the arrows arrive as `ESC[1;3D`
+and its relatives; with it off, Option+arrow typed `D`, `C`, `A`, or `B` in
+OpenCode. Neither Option key then types accents or special characters.
+Set both values back to 0 in `home/dot_config/iterm2/dotfiles.json.tmpl` to get
+them back; see
+[OpenCode Option word keys](operation.md#opencode-option-word-keys).
 
 On a fresh machine, iTerm2 loads the profiles from JSON. If matching regular
 profiles already exist, iTerm2 keeps them because it rejects duplicate GUIDs
@@ -693,6 +954,8 @@ There are two ways to change the selection.
   [data]
       palette = "dracula"
       zshTheme = "gud"
+      worktreesDir = "$HOME/worktrees"
+      agentsDir = "$HOME/agents"
       installMode = "configs"
       packageRun = 0
   [data.components]

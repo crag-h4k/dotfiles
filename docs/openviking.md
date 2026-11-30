@@ -11,6 +11,7 @@
 - [Start the user service](#start-the-user-service)
 - [Enable OpenCode capture](#enable-opencode-capture)
 - [Import reviewed history](#import-reviewed-history)
+- [Import file memories and OpenCode 2 history](#import-file-memories-and-opencode-2-history)
 - [Review and clean up memories](#review-and-clean-up-memories)
 - [OpenCode permissions](#opencode-permissions)
 - [Measure the trial](#measure-the-trial)
@@ -22,11 +23,14 @@ Select `ai > openviking` during `chezmoi init`. It is off by default and does
 not require OpenCode. Selecting both `openviking` and `opencode` registers the
 official `@openviking/opencode-plugin` package in the managed plugin section.
 
-Package mode previews OpenViking `0.4.23`, Python, and uv where needed. The
+Package mode previews OpenViking `0.5.1.1`, Python, and uv where needed. The
 installer creates an isolated, wheel-only Python environment, verifies its
 native engine and required imports, then switches the stable runtime pointer.
-Previous environments remain available. It does not download Ollama models,
-initialize private model settings, log into providers, or start services.
+Previous environments remain available. It prefers Python 3.13, then 3.12,
+3.14, and 3.11, because OpenViking pins `tree-sitter` 0.25.2, which has no
+CPython 3.15 wheels. Set `OPENVIKING_PYTHON` to choose another interpreter.
+It does not download Ollama models, initialize private model settings, log into
+providers, or start services.
 
 Every apply ends with a read-only check. While `ai > openviking` is selected and
 the private configs are missing or the service does not answer `/ready`, it
@@ -57,6 +61,23 @@ The default `copilot` starter uses GPT-6 Luna extraction and Copilot's
 both models, but no local model server or model downloads. Content sent for
 extraction and embeddings leaves the machine; storage and the authenticated
 OpenViking listener remain local.
+
+The extraction model is not interchangeable. OpenViking's extraction loop wants
+its operations in one exact format, and a model that follows it loosely stores
+nothing. In isolated runs on synthetic sessions, GPT-6 Luna extracted memories on
+OpenViking 0.5.1.1 and 0.5.2, and Gemini 3.8 Flash did on 0.5.1.1. Claude Haiku
+5.5 failed to parse in the default format on both versions. With
+`memory.extraction_output_format` set to `json` (an upstream key with no
+documentation) it finished as completed with nothing stored. Claude Sonnet 5.5
+also stored nothing on 0.5.1.1. Test a new model on a synthetic session and read
+the commit's `memory_diff.json` before trusting it, because a task can report
+completed after extracting nothing.
+
+Luna's Copilot route can reject some security-related prompts with a
+content-policy error, and that extraction writes no memory. OpenViking's failover
+(`vlm.credentials` and `vlm.backup`) switches on transient, rate-limit,
+authentication, quota, and missing-model errors, not on a content-policy
+rejection, so a backup model does not cover it.
 
 Setup creates private configs only when absent, walks through the separate
 Copilot device login, probes both models, starts the user service, and provisions
@@ -194,8 +215,9 @@ Validate the installation and make small synthetic model probes:
 ~/.local/bin/openvikingctl probe-models
 ```
 
-The upstream `0.4.23` doctor incorrectly reports a missing VLM API key for the
-Copilot LiteLLM route, even though runtime authentication belongs to LiteLLM.
+The upstream `0.4.23` and `0.5.1.1` doctors incorrectly report missing
+embedding and VLM API keys for the Copilot LiteLLM route, even though runtime
+authentication belongs to LiteLLM.
 Do not add a fake key to make that check pass. Inspect every doctor result;
 `probe-models` verifies real embedding dimensions and a real extraction response.
 It prints timings and dimensions, not credentials or returned model text.
@@ -233,8 +255,9 @@ The starter sets `plugin.opencode.mcpEnabled=false`. This skips the plugin's
 bundled MCP/skill registration, which calls the unsupported `SkillEditor.source`
 API in OpenCode `2.0.24`. It does not disable automatic capture or recall.
 The OpenViking component installs `openviking-memory`, `openviking-skills`, the
-local `ov-experience-memory` adapter, and the approval-first
-`openviking-cleanup` skill through native discovery. The first two retain their
+local `ov-experience-memory` adapter, the approval-first
+`openviking-cleanup` skill, and the plan-first `openviking-import` skill through
+native discovery. The first two retain their
 pinned upstream text; an unmodified upstream reference stays under
 `~/.local/share/dotfiles/openviking/` rather than being discovered as a second
 skill. The adapter checks the Experience directory once per session before
@@ -383,9 +406,9 @@ or incomplete source files. Neither transcripts, client credentials, nor
 progress files belong in this repository.
 
 A timeout can resume waiting on its existing task. Failed and cancelled
-extraction tasks are terminal with OpenViking `0.4.23`: the importer retains the
-task ID and will not re-append messages or submit a duplicate commit. A rerun
-re-checks the cursor and source guards, then polls the same failed task again.
+extraction tasks are terminal with OpenViking `0.4.23` and `0.5.1.1`: the
+importer retains the task ID and will not re-append messages or submit a
+duplicate commit. A rerun re-checks the cursor and source guards, then polls the same failed task again.
 Do not delete that session or edit its import progress to force a retry. Select
 a different unfinished session, or pass `--allow-reimport` with a new import name
 after deliberately changing the extraction provider and reviewing possible
@@ -396,6 +419,90 @@ sessions, add `--continue-on-extraction-failure`. It records each terminal task
 in progress, skips it on this and later runs that pass the flag, and continues
 serially. It does not suppress source, cursor, network, or other transport and
 integrity failures.
+
+## Import file memories and OpenCode 2 history
+
+The history importers read Codex and Claude Code snapshots. Two more commands
+cover memory files and OpenCode 2 sessions. Both print a read-only plan unless
+you pass `--apply`, and neither prints memory text.
+
+### File memories
+
+`openvikingctl import-memory` compares markdown memory files with
+`viking://~/memories`. The default source is `memory/` under
+`$DOTFILES_AGENTS_DIR`; repeat `--source` to name others. No extraction model is
+involved, so a provider's content policy cannot reject a file and a failed write
+is reported instead of finishing as completed.
+
+```sh
+openvikingctl import-memory
+openvikingctl import-memory --apply
+openvikingctl import-memory --apply --update project_example.md
+```
+
+Each source is resolved first, so two paths to one directory count once. A link
+is followed only when its target sits inside a named source. Dangling links,
+links that leave the sources, and several names for one file are reported as
+skipped, and the real file wins over a link to it. The front matter `type`, or
+the file name prefix, picks the category: `feedback` goes to `preferences/user`,
+`project` to `entities/project`, and `reference` to `entities/reference`. A
+`user` file is the profile, which OpenViking keeps as a single file, so it is
+left for hand review. A file that `MEMORY.md` marks `(personal)` is skipped
+unless you pass `--include-personal`.
+
+The plan names one action per file:
+
+- `new`: not in OpenViking. Apply rereads the target, writes it, and reads it
+  back to verify.
+- `identical`: nothing to write. Apply records it so a rerun skips it.
+- `present-elsewhere`: the same name exists under another category; left alone.
+- `update`: the file changed since the last import and the OpenViking copy did
+  not.
+- `conflict`: both differ, or there is no import history.
+- `openviking-ahead`: the OpenViking copy changed after import; left alone.
+
+Apply writes only `new` files on its own. Replacing a changed file needs
+`--update NAME` for that exact name. Immediately before every write, apply
+rereads the target: a `new` file that has appeared is left alone
+(`appeared-since-plan`), and an approved replacement happens only if the
+OpenViking copy still matches the text the plan showed (`changed-since-plan`
+otherwise). Anything written after the plan is never overwritten. For `update` and `conflict` the plan adds
+`newer`, the side with the later timestamp, and `change`, a line count.
+OpenViking wins unless the file is newer, and a bulk edit such as a path rename
+also bumps a file's timestamp, so read the difference first:
+`--show-diff NAME` adds it to the plan for that file. State lives in
+`~/.openviking/memory-imports/<name>/state.json`, private and bound to the
+destination, so a rerun after an apply writes nothing.
+
+### OpenCode 2 sessions
+
+`openvikingctl export-oc2` reads the OpenCode 2 database (default
+`~/.local/share/opencode/opencode.db`, resolved through links and opened
+read-only) and writes a private snapshot in the Claude layout, with user and
+assistant text only. Reasoning, tool output, and working directories stay out.
+It skips sub-agent sessions, sessions active in the last 24 hours, sessions
+OpenViking already holds from live capture, and sessions another import covered.
+`--since`, `--include-children`, and `--min-idle-hours` adjust that.
+
+```sh
+openvikingctl export-oc2
+openvikingctl export-oc2 --apply --out "$HOME/private/oc2-snapshot"
+openvikingctl import-claude --source "$HOME/private/oc2-snapshot" --name oc2-first
+```
+
+Use a new, empty `--out` for each batch, because an import binds the whole
+snapshot and cannot resume after it changes. The replay is the same one
+`import-claude` uses, so it follows the rules in
+[Import reviewed history](#import-reviewed-history), including its use of the
+extraction provider.
+
+### Watch it in OpenCode 2
+
+The `openviking-import` skill runs both flows as two DAGs when the
+`opencode-sidequest` plugin provides `dag_start`: a read-only plan, then an apply
+after you approve it. The side panel shows each step as it runs. Without
+`dag_start` the skill runs the same commands in order. A DAG child session cannot
+ask a question, so approvals happen in the main session before the second run.
 
 ## Review and clean up memories
 
@@ -409,9 +516,11 @@ this review step.
 To reconcile a file-based memory directory, name it when you ask for the review.
 The skill compares each file with OpenViking without changing the files.
 Unchanged copies need nothing. Newer files and missing facts become proposed
-create-only or replacement writes. Contradictions show both claims with their
-dates. Files you exclude, and personal or stale files, are flagged rather than
-proposed.
+writes. Since OpenViking `0.5.1`, `mode="create"` replaces an existing file
+instead of failing, so the skill rereads each target immediately before writing
+and treats a target that now exists as a replacement needing a new decision.
+Contradictions show both claims with their dates. Files you exclude, and
+personal or stale files, are flagged rather than proposed.
 
 Selecting OpenViking also adds a short memory block to the managed OpenCode
 global instructions. While the OpenViking tools and service are ready, it is the
@@ -424,7 +533,8 @@ the local catalog already lists a matching skill. Skill discovery uses
 loading applicable local skills. Local-skill precedence stays intact. Missing
 tools, failed searches, and irrelevant results fall back to local guidance with
 the limitation reported. Retrieval does not authorize skill installation.
-The next apply after deselecting OpenViking removes the block.
+The next apply after deselecting OpenViking removes the block, and the Continuity
+section of the global soul block with it.
 
 ## OpenCode permissions
 
@@ -450,10 +560,13 @@ skill registries when the CLI exits before pipe output drains. A connected MCP
 server does not make a failed capture plugin count as active.
 
 Exact package pins can still be blocked by a locally configured npm release-age
-policy. This integration does not require an age gate. Review the effective npm
-configuration when the registry reports that a pinned version exists but npm
-rejects its publication date. Preserve the exact pin, registry integrity checks,
-and matching OpenCode SDK runtime rather than substituting an unreviewed release.
+policy when npm runs outside the managed entrypoints. Package-mode applies and
+the `opencode2` wrapper set `NPM_CONFIG_MIN_RELEASE_AGE=0` in their process
+environment (see [OpenCode updates](operation.md#opencode-updates)), so they do
+not hit it. Elsewhere, review the effective npm configuration when the registry
+reports that a pinned version exists but npm rejects its publication date.
+Preserve the exact pin, registry integrity checks, and matching OpenCode SDK
+runtime rather than substituting an unreviewed release.
 
 ## Measure the trial
 
@@ -508,12 +621,28 @@ unchanged. A previous release can be selected again after stopping the service.
 Back up the workspace before upgrades that might change its data format; an old
 Python environment alone does not reverse a database migration.
 
-Each server start logs warnings that `agfs.path` and `vectordb.path` are
-deprecated. They come from OpenViking `0.4.23` and `0.5.0` themselves: the
-storage validator fills both paths from `storage.workspace`, then the runtime
-config rebuild validates them again. The managed starters set only `workspace`
-and the backends, so leave `ov.conf` alone. Upstream `main` has dropped these
-warnings, but no release includes that fix yet.
+OpenViking `0.4.23` and `0.5.0` log warnings on each start that `agfs.path` and
+`vectordb.path` are deprecated, because the storage validator fills both paths
+from `storage.workspace`. `0.5.1.1` no longer logs them. The managed starters
+set only `workspace` and the backends, so leave `ov.conf` alone.
+
+## Upgrade OpenViking
+
+A version bump changes the pinned `OPENVIKING_VERSION` default and applies
+through the normal package flow, but the live store needs a manual sequence.
+Drain queued work first: tasks queued before an upgrade keep their old Working
+Memory semantics. Stop the service, copy the whole `~/.openviking` directory to
+private storage outside it, then apply the pin and restart. Verify `/ready`, a
+new session commit followed by a search for its extracted fact, and
+`openvikingctl check-opencode`. To roll back, stop the service, point the
+`current` runtime symlink back at the previous release, revert the pin, and
+restore the backup if anything wrote after the upgrade must be discarded.
+
+OpenViking `0.5` changes behavior this repository relies on. Working Memory is
+off by default, so commits no longer write archive overviews. `write` with
+`mode="create"` replaces an existing file, and `mode="append"` creates a
+missing one. Wait-specific `timeout` fields are rejected with HTTP 400, and
+`POST /api/v1/sessions/{id}/extract` is gone; commit and poll its `task_id`.
 
 References:
 

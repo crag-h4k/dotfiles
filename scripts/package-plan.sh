@@ -26,7 +26,7 @@ INSTALL_TERMINAL_ITERM2="${INSTALL_TERMINAL_ITERM2:-false}"
 OPENCODE2_VERSION="${OPENCODE2_VERSION:-latest}"
 COPILOT_VERSION="${COPILOT_VERSION:-prerelease}"
 PREK_VERSION="${PREK_VERSION:-0.5.4}"
-OPENVIKING_VERSION="${OPENVIKING_VERSION:-0.4.23}"
+OPENVIKING_VERSION="${OPENVIKING_VERSION:-0.5.1.1}"
 _plan_mode="${1:---records}"
 _status_result=planned
 _brew_inventory_loaded=0
@@ -494,7 +494,7 @@ _build() {
     [[ "$INSTALL_AI_COPILOT" == true ]] &&
         _add npm @github/copilot "https://www.npmjs.com/package/@github/copilot" copilot "$(_version_policy "$COPILOT_VERSION")"
     [[ "$INSTALL_AI_SSH_MCP" == true ]] &&
-        _add npm ssh-mcp "https://www.npmjs.com/package/ssh-mcp" ssh-mcp pinned:2.18.0
+        _add npm ssh-mcp "https://www.npmjs.com/package/ssh-mcp" ssh-mcp
     [[ "$INSTALL_AI_CAVEMAN" == true ]] &&
         _add npm @caveman-ai/cli "https://www.npmjs.com/package/@caveman-ai/cli (includes signed bin-v2.1.0 runtime)" caveman pinned:2.1.0
 

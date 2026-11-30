@@ -14,7 +14,12 @@ setup() {
   export HOME="${real_tmpdir}/home"
   export PREFIX="$HOME/.local/share/opencode2"
   export WRAPPER="$HOME/.local/bin/opencode2"
-  mkdir -p "$PREFIX/bin" "$(dirname "$WRAPPER")"
+  # The agent workspace and the "system" temp dir are disposable too: an inherited
+  # DOTFILES_AGENTS_DIR must never point the wrapper at the real workspace.
+  export DOTFILES_AGENTS_DIR="$HOME/agents"
+  export TMPDIR="$real_tmpdir/systmp"
+  unset BUN_TMPDIR OPENCODE2_TMP_MAX_AGE_DAYS
+  mkdir -p "$PREFIX/bin" "$(dirname "$WRAPPER")" "$DOTFILES_AGENTS_DIR" "$TMPDIR"
   cp "$WRAPPER_SRC" "$WRAPPER"
   chmod +x "$WRAPPER"
   cat >"$PREFIX/bin/opencode2" <<'STUB'
@@ -26,6 +31,10 @@ if [[ "${TEST_NPM_POLICY:-false}" == true ]]; then
 fi
 if [[ -n "${OPENCODE_CLI_CONFIG_CONTENT:-}" ]]; then
   print -r -- "cli=$OPENCODE_CLI_CONFIG_CONTENT"
+fi
+if [[ "${TEST_TMP_ENV:-false}" == true ]]; then
+  print -r -- "tmpdir=${TMPDIR:-unset}"
+  print -r -- "buntmp=${BUN_TMPDIR:-unset}"
 fi
 for arg in "$@"; do
   print -r -- "arg=$arg"
@@ -111,20 +120,26 @@ arg=npm
 arg=2.1.0" ]
 }
 
-@test "native interactive updater inherits an OpenCode-only release-age exception" {
-  run env TEST_NPM_POLICY=true NPM_CONFIG_MIN_RELEASE_AGE=3 "$WRAPPER"
+@test "native interactive updater runs at release age 0 over an inherited cooldown" {
+  run env -u NPM_CONFIG_MIN_RELEASE_AGE_EXCLUDE TEST_NPM_POLICY=true NPM_CONFIG_MIN_RELEASE_AGE=3 "$WRAPPER"
   [ "$status" -eq 0 ]
-  [[ "$output" == *$'age=3\nexclude=@opencode/*\n'* ]]
+  [[ "$output" == *$'age=0\nexclude=unset\n'* ]]
   [[ "$output" == *'arg=--standalone'* ]]
 }
 
-@test "command-line updater inherits the same exception without changing npmrc" {
+@test "wrapper sets release age 0 when none is inherited" {
+  run env -u NPM_CONFIG_MIN_RELEASE_AGE -u NPM_CONFIG_MIN_RELEASE_AGE_EXCLUDE TEST_NPM_POLICY=true "$WRAPPER" --version
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'age=0\nexclude=unset\n'* ]]
+}
+
+@test "command-line updater runs at release age 0 without changing npmrc" {
   printf 'min-release-age=3\n' >"$HOME/.npmrc"
   local before
   before=$(cksum "$HOME/.npmrc")
-  run env TEST_NPM_POLICY=true NPM_CONFIG_MIN_RELEASE_AGE=3 "$WRAPPER" update
+  run env -u NPM_CONFIG_MIN_RELEASE_AGE_EXCLUDE TEST_NPM_POLICY=true NPM_CONFIG_MIN_RELEASE_AGE=3 "$WRAPPER" update
   [ "$status" -eq 0 ]
-  [[ "$output" == *$'age=3\nexclude=@opencode/*\n'* ]]
+  [[ "$output" == *$'age=0\nexclude=unset\n'* ]]
   [ "$(cksum "$HOME/.npmrc")" = "$before" ]
 }
 
@@ -295,6 +310,134 @@ arg=status" ]
   [[ "$output" == *'cli={"session":{"sidebar":"show"}}'* ]]
 }
 
+# --- Native attention sound outside tmux ---------------------------------------
+# The tmux notifier is silent outside tmux, so the wrapper hands OpenCode its own
+# attention.sound, built from notify.yaml. These tests run the wrapper under a
+# disposable HOME; TMUX is removed or set explicitly in each.
+
+NOTIFY_SRC_DIR="${BATS_TEST_DIRNAME}/../home/dot_config/notify"
+
+attention_home() {
+  command -v yq >/dev/null 2>&1 || skip "yq not installed"
+  yq --version 2>/dev/null | grep -qi mikefarah || skip "mikefarah yq not installed"
+  command -v python3 >/dev/null 2>&1 || skip "python3 not installed"
+  mkdir -p "$HOME/.config/notify/sounds"
+  cp "$NOTIFY_SRC_DIR/lib.sh" "$HOME/.config/notify/lib.sh"
+  cp "$NOTIFY_SRC_DIR/sounds/silence.mp3" "$HOME/.config/notify/sounds/silence.mp3"
+  touch "$HOME/.config/notify/sounds/ping.mp3" "$HOME/.config/notify/sounds/knock.mp3"
+  cat >"$HOME/.config/notify/notify.yaml" <<'YAML'
+settings:
+  volume: 50
+integrations:
+  opencode:
+    sound: ping.mp3
+  opencode_permission:
+    sound: knock.mp3
+  opencode_question:
+    sound: ""
+YAML
+}
+
+# cli_json <output>: the OPENCODE_CLI_CONFIG_CONTENT line the stub binary echoed,
+# or empty.
+cli_json() { printf '%s\n' "$1" | sed -n 's/^cli=//p'; }
+
+jget() {
+  printf '%s' "$1" | python3 -c 'import json, sys
+v = json.load(sys.stdin)
+for k in sys.argv[1:]:
+    v = v[k]
+print(v)' "${@:2}"
+}
+
+@test "outside tmux an interactive launch exports native attention sound from notify.yaml" {
+  attention_home
+  run env -u TMUX -u OPENCODE_CLI_CONFIG_CONTENT "$WRAPPER"
+  [ "$status" -eq 0 ]
+  local cli
+  cli=$(cli_json "$output")
+  [ -n "$cli" ]
+  [ "$(jget "$cli" attention sound)" = True ]
+  [ "$(jget "$cli" attention volume)" = 0.5 ]
+  [ "$(jget "$cli" attention sounds "done")" = "$HOME/.config/notify/sounds/ping.mp3" ]
+  [ "$(jget "$cli" attention sounds subagent_done)" = "$HOME/.config/notify/sounds/silence.mp3" ]
+  [ "$(jget "$cli" attention sounds permission)" = "$HOME/.config/notify/sounds/knock.mp3" ]
+  [ "$(jget "$cli" attention sounds error)" = "$HOME/.config/notify/sounds/knock.mp3" ]
+  # No popups: the wrapper must not turn system notifications on.
+  [[ "$cli" != *notifications* ]]
+  # The launch itself is unchanged.
+  [[ "$output" == *"arg=--standalone"* ]]
+}
+
+@test "an empty sound in notify.yaml becomes the shipped silence file" {
+  attention_home
+  run env -u TMUX -u OPENCODE_CLI_CONFIG_CONTENT "$WRAPPER"
+  [ "$(jget "$(cli_json "$output")" attention sounds question)" = "$HOME/.config/notify/sounds/silence.mp3" ]
+}
+
+@test "inside tmux the wrapper exports no attention config" {
+  attention_home
+  run env -u OPENCODE_CLI_CONFIG_CONTENT TMUX=/tmp/tmux-test/default,1,0 "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ -z "$(cli_json "$output")" ]
+}
+
+@test "non-interactive subcommands do not pay for the attention config" {
+  attention_home
+  run env -u TMUX -u OPENCODE_CLI_CONFIG_CONTENT "$WRAPPER" --version
+  [ "$status" -eq 0 ]
+  [ -z "$(cli_json "$output")" ]
+  run env -u TMUX -u OPENCODE_CLI_CONFIG_CONTENT "$WRAPPER" models
+  [ "$status" -eq 0 ]
+  [ -z "$(cli_json "$output")" ]
+}
+
+@test "a cli.override.json keeps the wrapper from adding attention config" {
+  attention_home
+  mkdir -p "$HOME/.config/opencode"
+  printf '%s\n' '{"session":{"sidebar":"show"}}' >"$HOME/.config/opencode/cli.override.json"
+  run env -u TMUX -u OPENCODE_CLI_CONFIG_CONTENT "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ "$(cli_json "$output")" = '{"session":{"sidebar":"show"}}' ]
+}
+
+@test "a user-set OPENCODE_CLI_CONFIG_CONTENT is never clobbered" {
+  attention_home
+  run env -u TMUX OPENCODE_CLI_CONFIG_CONTENT='{"session":{"sidebar":"hide"}}' "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ "$(cli_json "$output")" = '{"session":{"sidebar":"hide"}}' ]
+}
+
+@test "the wrapper exports nothing when yq is unavailable" {
+  attention_home
+  # The resolver memoizes its answer in these two globals; presetting them is the
+  # same as having no mikefarah yq anywhere.
+  run env -u TMUX -u OPENCODE_CLI_CONFIG_CONTENT _NOTIFY_YQ_READY=1 _NOTIFY_YQ= "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ -z "$(cli_json "$output")" ]
+  [[ "$output" == *"arg=--standalone"* ]]
+}
+
+@test "the wrapper exports nothing when notify.yaml is missing" {
+  attention_home
+  rm "$HOME/.config/notify/notify.yaml"
+  run env -u TMUX -u OPENCODE_CLI_CONFIG_CONTENT "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ -z "$(cli_json "$output")" ]
+}
+
+@test "the wrapper exports nothing when the notify library or silence file is missing" {
+  attention_home
+  rm "$HOME/.config/notify/sounds/silence.mp3"
+  run env -u TMUX -u OPENCODE_CLI_CONFIG_CONTENT "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ -z "$(cli_json "$output")" ]
+  rm "$HOME/.config/notify/lib.sh"
+  run env -u TMUX -u OPENCODE_CLI_CONFIG_CONTENT "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ -z "$(cli_json "$output")" ]
+}
+
 @test "local launch overrides can select a server before standalone routing" {
   mkdir -p "$HOME/.config/opencode"
   cat >"$HOME/.config/opencode/override.zsh" <<'OVERRIDE'
@@ -359,4 +502,236 @@ legacy_release_link() {
   [ "$(readlink "$PREFIX/bin/opencode2")" = "$old_target" ]
   [ -x "$PREFIX/bin/opencode2" ]
   [[ "$output" == *"restored the previous release link"* ]]
+}
+
+# legacy_trees: what the pre-npm installer left in the prefix, named like its
+# releases (<version>-<epoch>.<pid>), plus a directory it never created.
+LEGACY_ID=2.0.7-1790000000.123
+
+legacy_trees() {
+  mkdir -p "$PREFIX/releases/$LEGACY_ID/bin" "$PREFIX/releases/.stage.abc" \
+    "$PREFIX/releases/keep-me" \
+    "$PREFIX/plugin-runtime/releases/$LEGACY_ID/node_modules/@opencode/plugin" \
+    "$PREFIX/plugin-runtime/releases/previous-$LEGACY_ID/@opencode/plugin"
+  : >"$PREFIX/releases/$LEGACY_ID/bin/opencode2"
+}
+
+@test "a successful install removes only the legacy release trees" {
+  legacy_trees
+  install_with_npm 11.11.0
+  [ ! -e "$PREFIX/releases/$LEGACY_ID" ]
+  [ ! -e "$PREFIX/releases/.stage.abc" ]
+  [ ! -e "$PREFIX/plugin-runtime" ]
+  [ -d "$PREFIX/releases/keep-me" ]
+  [ -x "$PREFIX/bin/opencode2" ]
+}
+
+@test "a failed install keeps the legacy release trees" {
+  legacy_trees
+  NPM_CLI_FAIL=1 install_with_npm 11.11.0 1
+  [ -d "$PREFIX/releases/$LEGACY_ID" ]
+  [ -d "$PREFIX/plugin-runtime/releases/$LEGACY_ID" ]
+  [ -d "$PREFIX/plugin-runtime/releases/previous-$LEGACY_ID" ]
+}
+
+@test "a migrating install keeps the release it left until the next one succeeds" {
+  mkdir -p "$PREFIX/releases/$LEGACY_ID/bin"
+  mv "$PREFIX/bin/opencode2" "$PREFIX/releases/$LEGACY_ID/bin/opencode2"
+  ln -s "$PREFIX/releases/$LEGACY_ID/bin/opencode2" "$PREFIX/bin/opencode2"
+  NPM_REQUIRE_FREE_BIN=1 install_with_npm 11.11.0
+  [ -x "$PREFIX/releases/$LEGACY_ID/bin/opencode2" ]
+
+  install_with_npm 11.11.0
+  [ ! -e "$PREFIX/releases" ]
+}
+
+@test "an install that replaces a runtime link keeps the old runtime tree" {
+  legacy_trees
+  mkdir -p "$HOME/.config/opencode"
+  ln -s "$PREFIX/plugin-runtime/releases/$LEGACY_ID/node_modules" "$HOME/.config/opencode/node_modules"
+  install_with_npm 11.11.0
+  [ ! -L "$HOME/.config/opencode/node_modules" ]
+  [ -d "$PREFIX/plugin-runtime/releases/$LEGACY_ID/node_modules" ]
+}
+
+# --- Agent temp directory --------------------------------------------------------
+# The wrapper points TMPDIR at <agent workspace>/tmp, because OpenCode derives its
+# own temp dir from os.tmpdir(), and prunes old entries there in the background.
+# setup() gives every test a disposable workspace ($HOME/agents) and a disposable
+# "system" temp dir ($TMPDIR).
+
+tmp_env() { # <output> <name>: the tmpdir= or buntmp= line the stub echoed
+  printf '%s\n' "$1" | sed -n "s/^$2=//p"
+}
+
+mode_of() {
+  stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
+}
+
+# wait_gone <path>...: poll until every path is gone (the prune is detached).
+wait_gone() {
+  local _ path pending
+  for _ in $(seq 1 50); do
+    pending=false
+    for path in "$@"; do
+      if [ -e "$path" ] || [ -L "$path" ]; then pending=true; fi
+    done
+    [ "$pending" = false ] && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+age() { # age <path>...: set an mtime well past the default 7 days, without following links
+  touch -h -t 202001010000 "$@"
+}
+
+@test "agent tmp: interactive launches use a private tmp in the agent workspace" {
+  local systmp="$TMPDIR"
+  run env TEST_TMP_ENV=true "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ "$(tmp_env "$output" tmpdir)" = "$HOME/agents/tmp" ]
+  # Bun's native-library cache stays in the original temp dir.
+  [ "$(tmp_env "$output" buntmp)" = "$systmp" ]
+  [ -d "$HOME/agents/tmp" ]
+  [ "$(mode_of "$HOME/agents/tmp")" = 700 ]
+  [[ "$output" != *'opencode2:'* ]]
+  [[ "$output" == *'arg=--standalone'* ]]
+}
+
+@test "agent tmp: servers, runs, and updates inherit it; version and help probes do not" {
+  local mode
+  for mode in serve "run hello" update "--server http://127.0.0.1:4096" --standalone; do
+    # shellcheck disable=SC2086
+    run env TEST_TMP_ENV=true "$WRAPPER" $mode
+    [ "$status" -eq 0 ]
+    [ "$(tmp_env "$output" tmpdir)" = "$HOME/agents/tmp" ]
+  done
+  for mode in --version -v --help -h; do
+    rmdir "$HOME/agents/tmp" 2>/dev/null || true
+    run env TEST_TMP_ENV=true "$WRAPPER" "$mode"
+    [ "$status" -eq 0 ]
+    [ "$(tmp_env "$output" tmpdir)" = "$TMPDIR" ]
+    [ ! -e "$HOME/agents/tmp" ]
+  done
+}
+
+@test "agent tmp: an unset DOTFILES_AGENTS_DIR falls back to \$HOME/agents" {
+  run env -u DOTFILES_AGENTS_DIR TEST_TMP_ENV=true "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ "$(tmp_env "$output" tmpdir)" = "$HOME/agents/tmp" ]
+
+  mkdir -p "$HOME/custom-agents"
+  run env DOTFILES_AGENTS_DIR="$HOME/custom-agents/" TEST_TMP_ENV=true "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ "$(tmp_env "$output" tmpdir)" = "$HOME/custom-agents/tmp" ]
+}
+
+@test "agent tmp: a missing or relative workspace leaves TMPDIR alone and says why" {
+  run env DOTFILES_AGENTS_DIR="$HOME/missing" TEST_TMP_ENV=true "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ "$(tmp_env "$output" tmpdir)" = "$TMPDIR" ]
+  [ "$(tmp_env "$output" buntmp)" = unset ]
+  [[ "$output" == *"agent workspace $HOME/missing is missing"* ]]
+  # The wrapper never creates the workspace root; apply does.
+  [ ! -e "$HOME/missing" ]
+
+  run env DOTFILES_AGENTS_DIR=agents TEST_TMP_ENV=true "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ "$(tmp_env "$output" tmpdir)" = "$TMPDIR" ]
+  [[ "$output" == *'not an absolute path'* ]]
+}
+
+@test "agent tmp: a symlinked or non-directory tmp is refused" {
+  mkdir -p "$HOME/elsewhere"
+  ln -s "$HOME/elsewhere" "$HOME/agents/tmp"
+  run env TEST_TMP_ENV=true "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ "$(tmp_env "$output" tmpdir)" = "$TMPDIR" ]
+  [[ "$output" == *'is not a directory you own and can write'* ]]
+
+  rm "$HOME/agents/tmp"
+  : >"$HOME/agents/tmp"
+  run env TEST_TMP_ENV=true "$WRAPPER"
+  [ "$(tmp_env "$output" tmpdir)" = "$TMPDIR" ]
+  [ -f "$HOME/agents/tmp" ]
+}
+
+@test "agent tmp: override.zsh can still choose another TMPDIR" {
+  mkdir -p "$HOME/.config/opencode" "$HOME/own-tmp"
+  printf 'export TMPDIR=%q\n' "$HOME/own-tmp" >"$HOME/.config/opencode/override.zsh"
+  run env TEST_TMP_ENV=true "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ "$(tmp_env "$output" tmpdir)" = "$HOME/own-tmp" ]
+}
+
+@test "agent tmp: the prune removes only old entries inside tmp" {
+  local tmp="$HOME/agents/tmp" outside="$HOME/agents/scripts"
+  mkdir -m 700 "$tmp"
+  mkdir -p "$outside" "$tmp/opencode" "$tmp/old-empty" "$tmp/busy" "$tmp/old-full"
+  : >"$outside/keep.sh"
+  : >"$tmp/old.txt"
+  : >"$tmp/new.txt"
+  : >"$tmp/busy/new.txt"
+  : >"$tmp/old-full/old.txt"
+  : >"$tmp/old-full/new.txt"
+  ln -s "$outside/keep.sh" "$tmp/old-link"
+  ln -s "$outside" "$tmp/old-dir-link"
+  age "$outside/keep.sh" "$outside" "$tmp/old.txt" "$tmp/old-full/old.txt" \
+    "$tmp/old-link" "$tmp/old-dir-link" "$tmp/opencode" "$tmp/old-empty" "$tmp/old-full"
+
+  run "$WRAPPER"
+  [ "$status" -eq 0 ]
+  wait_gone "$tmp/old.txt" "$tmp/old-full/old.txt" "$tmp/old-link" "$tmp/old-dir-link" "$tmp/old-empty"
+
+  # Recent files, directories with recent contents, and OpenCode's own directory stay.
+  [ -f "$tmp/new.txt" ]
+  [ -f "$tmp/busy/new.txt" ]
+  [ -f "$tmp/old-full/new.txt" ]
+  [ -d "$tmp/opencode" ]
+  # Links were removed as links; their old targets outside tmp are untouched.
+  [ -f "$outside/keep.sh" ]
+  [ -d "$outside" ]
+  [ -d "$tmp" ]
+}
+
+@test "agent tmp: the prune age is configurable and 0 turns it off" {
+  local tmp="$HOME/agents/tmp" two_days
+  mkdir -m 700 "$tmp"
+  : >"$tmp/kept.txt"
+  age "$tmp/kept.txt"
+  run env OPENCODE2_TMP_MAX_AGE_DAYS=0 "$WRAPPER"
+  [ "$status" -eq 0 ]
+  sleep 1
+  [ -f "$tmp/kept.txt" ]
+
+  run env OPENCODE2_TMP_MAX_AGE_DAYS=soon TEST_TMP_ENV=true "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'must be a whole number of days'* ]]
+  # A bad age skips the prune, not the redirect.
+  [ "$(tmp_env "$output" tmpdir)" = "$tmp" ]
+  sleep 1
+  [ -f "$tmp/kept.txt" ]
+
+  # A file two days old survives the default but not a one-day limit.
+  two_days=$(date -v-2d +%Y%m%d%H%M 2>/dev/null || date -d '2 days ago' +%Y%m%d%H%M)
+  : >"$tmp/two-days.txt"
+  touch -t "$two_days" "$tmp/two-days.txt"
+  run "$WRAPPER"
+  sleep 1
+  [ -f "$tmp/two-days.txt" ]
+  run env OPENCODE2_TMP_MAX_AGE_DAYS=1 "$WRAPPER"
+  wait_gone "$tmp/two-days.txt" "$tmp/kept.txt"
+}
+
+@test "agent tmp: a workspace at \$HOME is used but never pruned" {
+  mkdir -m 700 "$HOME/tmp"
+  : >"$HOME/tmp/mine.txt"
+  age "$HOME/tmp/mine.txt"
+  run env DOTFILES_AGENTS_DIR="$HOME" TEST_TMP_ENV=true "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ "$(tmp_env "$output" tmpdir)" = "$HOME/tmp" ]
+  [[ "$output" == *'not pruning'* ]]
+  sleep 1
+  [ -f "$HOME/tmp/mine.txt" ]
 }

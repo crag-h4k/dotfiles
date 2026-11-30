@@ -1,5 +1,73 @@
 # Changelog
 
+## [1.7.0](https://github.com/crag-h4k/dotfiles/compare/v1.6.0...v1.7.0) (2026-11-16)
+
+
+### Features
+
+* **ghostty:** make left Option act as Alt on macOS for word keys ([#157](https://github.com/crag-h4k/dotfiles/issues/157)) ([e142fe6](https://github.com/crag-h4k/dotfiles/commit/e142fe6e10d5118a0600c19e3ec00b97d77f07f9))
+* **ghostty:** start Ghostty at login on macOS for the quick-terminal… ([#155](https://github.com/crag-h4k/dotfiles/issues/155)) ([fe61495](https://github.com/crag-h4k/dotfiles/commit/fe61495628d93dc3ac20ac3aec4634f9fe5ad7ea))
+* **init:** add agent workspace and worktree folder prompts with git wt ([#158](https://github.com/crag-h4k/dotfiles/issues/158)) ([8257157](https://github.com/crag-h4k/dotfiles/commit/8257157d95ed9303dfb63328c20d9d8fc0bf380f))
+* **opencode:** add soul block to global AGENTS.md, with Continuity gated on OpenViking ([#159](https://github.com/crag-h4k/dotfiles/issues/159)) ([a2cf575](https://github.com/crag-h4k/dotfiles/commit/a2cf5751ba8e5167e3aca8c06248468ebfea1a08))
+
+
+### Bug Fixes
+
+* **opencode:** retire the pre-npm opencode2 layout and stale runtime pins ([#160](https://github.com/crag-h4k/dotfiles/issues/160)) ([cb392c2](https://github.com/crag-h4k/dotfiles/commit/cb392c2cfb888d73fd7f3dd64d31027d74ecc28e))
+
+## [1.6.0](https://github.com/crag-h4k/dotfiles/compare/v1.5.1...v1.6.0) (2026-11-04)
+
+
+### Features
+
+* **opencode:** add the attention-tabs plugin and tab-aware notifier  ([#152](https://github.com/crag-h4k/dotfiles/issues/152)) ([5bf6d56](https://github.com/crag-h4k/dotfiles/commit/5bf6d5633454ddaeebd6bd6a183eb03d4faf9b75))
+
+
+### Bug Fixes
+
+* **attention:** tabs tint ([#154](https://github.com/crag-h4k/dotfiles/issues/154)) ([52cb0fe](https://github.com/crag-h4k/dotfiles/commit/52cb0fe87dbb8c4c4ea11fb8d32354aab69972ed))
+
+## [1.5.1](https://github.com/crag-h4k/dotfiles/compare/v1.5.0...v1.5.1) (2026-10-24)
+
+
+### Bug Fixes
+
+* **ssh-mcp:** track npm latest ([27248c5](https://github.com/crag-h4k/dotfiles/commit/27248c5b321273de0825acf0be05c3f8affd26c3))
+
+## [1.5.0](https://github.com/crag-h4k/dotfiles/compare/v1.4.0...v1.5.0) (2026-10-23)
+
+
+### Features
+
+* **install:** install independent AI runtime groups in parallel ([#142](https://github.com/crag-h4k/dotfiles/issues/142)) ([a7e6c97](https://github.com/crag-h4k/dotfiles/commit/a7e6c97db13107d3370f299fc9a0eba0235db879))
+* **opencode:** add the attention-tabs plugin and tab-aware notifier ([#144](https://github.com/crag-h4k/dotfiles/issues/144)) ([c2cd21f](https://github.com/crag-h4k/dotfiles/commit/c2cd21ff579b3201e86556150b8367b63a560548))
+* **opencode:** make Enter a newline and Cmd+Enter submit in the prompt ([#145](https://github.com/crag-h4k/dotfiles/issues/145)) ([929bc92](https://github.com/crag-h4k/dotfiles/commit/929bc928c15b87b37d8c2a62ebdf174ff92e4e0d))
+* **openviking:** add file-memory import and OpenCode 2 export, default to Haiku 5.5 ([#143](https://github.com/crag-h4k/dotfiles/issues/143)) ([f9220ed](https://github.com/crag-h4k/dotfiles/commit/f9220ed49920942e98b41724a5036e7141614f09))
+
+
+### Bug Fixes
+
+* **caveman:** route Copilot and Anthropic Messages ([#139](https://github.com/crag-h4k/dotfiles/issues/139)) ([bb10648](https://github.com/crag-h4k/dotfiles/commit/bb10648b2d41cd71c192becaece0c2874e77bba1))
+* **dotfiles:** keep OC2 prompts alive, seed Shift+Tab and accelerate CI ([#141](https://github.com/crag-h4k/dotfiles/issues/141)) ([fde5cc5](https://github.com/crag-h4k/dotfiles/commit/fde5cc57cac86ea2bdd2615c52730df4618bd4fb))
+* **openviking:** default the Copilot starters to GPT-6 Luna extraction ([#146](https://github.com/crag-h4k/dotfiles/issues/146)) ([c9c67ae](https://github.com/crag-h4k/dotfiles/commit/c9c67ae80f977a2a9897cd0f3244172fdc637de2))
+
+## [1.4.0](https://github.com/crag-h4k/dotfiles/compare/v1.3.1...v1.4.0) (2026-10-20)
+
+
+### Features
+
+* **agent:** dirs prompt and plan rule ([#135](https://github.com/crag-h4k/dotfiles/issues/135)) ([e509df9](https://github.com/crag-h4k/dotfiles/commit/e509df90e1b54a2cacb4970b654f90a8e5e88225))
+* **chezmoi:** add configurable worktrees and agents directories ([#133](https://github.com/crag-h4k/dotfiles/issues/133)) ([9cdb719](https://github.com/crag-h4k/dotfiles/commit/9cdb719d8daecb336569b1a3820cfd65e7ad920a))
+* **chezmoi:** replace the two directory prompts with one optional editor page ([#138](https://github.com/crag-h4k/dotfiles/issues/138)) ([5d5f524](https://github.com/crag-h4k/dotfiles/commit/5d5f5242e754a665853cad109107f873e2abf71a))
+* **npm:** bypass the release-age cooldown for chezmoi npm installs and updates ([#131](https://github.com/crag-h4k/dotfiles/issues/131)) ([4ff6ead](https://github.com/crag-h4k/dotfiles/commit/4ff6ead8941a725adbd0604929d105b03235ca68))
+* **oc2:** return the leader to Ctrl+X and free the colliding keys ([#129](https://github.com/crag-h4k/dotfiles/issues/129)) ([0649c3f](https://github.com/crag-h4k/dotfiles/commit/0649c3f0c2510647a18173a20a78c44a03a8d8aa))
+
+
+### Bug Fixes
+
+* **chezmoi:** restore owner access to ~/.claude and skip the ~/.codex theme removal when it is unsearchable ([#136](https://github.com/crag-h4k/dotfiles/issues/136)) ([9ea665b](https://github.com/crag-h4k/dotfiles/commit/9ea665ba9130cf37c64883fd90a92f279c3c0de6))
+* **chezmoi:** tolerate a missing or unreadable ~/.claude/skills in the migration ([#134](https://github.com/crag-h4k/dotfiles/issues/134)) ([4ace278](https://github.com/crag-h4k/dotfiles/commit/4ace2785f66e982371082e9812bd84d2bc0df88b))
+
 ## [1.3.1](https://github.com/crag-h4k/dotfiles/compare/v1.3.0...v1.3.1) (2026-10-17)
 
 

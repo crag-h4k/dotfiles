@@ -47,8 +47,6 @@ AGENTS.md
 .config/opencode/remote.env
 .config/ssh-mcp
 .config/opencode/v2-plugins/local
-# Work-in-progress tab sorter: do not deploy or discover until the Mac focus bug is fixed.
-.config/opencode/plugins/priority-tabs
 .tmux/conf.d/override.conf
 .tmux/plugins
 .local/share/opencode2
@@ -73,7 +71,8 @@ Library/Application Support
 {{/* Writing-quality skills are an automatic child of the existing AI parent.
      Any selected AI sub-feature enables the one canonical skill store, the
      per-skill harness links, and the OpenCode commands. Keep this expression
-     aligned with home/.chezmoiexternal.toml. */}}
+     aligned with home/.chezmoiexternal.toml and with the agent workspace
+     gate in .chezmoiscripts/run_after_02-ensure-dirs.sh.tmpl. */}}
 {{ $agentSkillsEnabled := or
      (dig "components" "ai" "claude_hooks" false .)
      (dig "components" "ai" "codex_hooks" false .)
@@ -118,10 +117,12 @@ Library/Application Support
 .local/share/agent-skills/openviking-skills
 .local/share/agent-skills/ov-experience-memory
 .local/share/agent-skills/openviking-cleanup
+.local/share/agent-skills/openviking-import
 .agents/skills/openviking-memory
 .agents/skills/openviking-skills
 .agents/skills/ov-experience-memory
 .agents/skills/openviking-cleanup
+.agents/skills/openviking-import
 {{ end -}}
 {{ if not (dig "components" "ai" "opencode" false .) -}}
 .local/share/dotfiles/ssh-mcp
@@ -179,6 +180,13 @@ Library/LaunchAgents/io.github.crag-h4k.dotfiles.openviking.plist
 {{ if not (dig "components" "git" "ignore_global" true .) -}}
 .gitignore_global
 {{ end -}}
+{{/* `git wt` (~/.local/bin/git-wt) belongs to the git component: like any parent
+     with a submenu, Git counts as selected when any of its sub-features is on.
+     Git finds it as a subcommand only when ~/.local/bin is on PATH, which the
+     zsh component provides through ~/.zshenv. */}}
+{{ if not (or (dig "components" "git" "config" false .) (dig "components" "git" "ignore_global" true .)) -}}
+.local/bin/git-wt
+{{ end -}}
 {{/* settings.json / config.toml are the merge targets for BOTH the notify hooks
      and the statusline, so manage them when EITHER sub-feature is on; ignore only
      when both are off. The hook scripts stay gated by their hooks sub-feature; the
@@ -230,6 +238,17 @@ Library/LaunchAgents/io.github.crag-h4k.dotfiles.openviking.plist
      terminal > ghostty sub-feature is selected. */}}
 {{ if not (dig "components" "terminal" "ghostty" true .) -}}
 .config/ghostty
+{{ end -}}
+{{/* The quick-terminal toggle is a global keybind served by the running Ghostty
+     process, so it does nothing until Ghostty is up. This macOS LaunchAgent
+     starts it windowless at login. The quick-hide agent and its script hide the
+     dropdown on real app switches; the managed config turns native autohide off
+     on macOS to match, so keep them under the same gate. Ignore off darwin or
+     without the ghostty sub-feature. */}}
+{{ if or (ne .chezmoi.os "darwin") (not (dig "components" "terminal" "ghostty" true .)) -}}
+Library/LaunchAgents/io.github.crag-h4k.dotfiles.ghostty.plist
+Library/LaunchAgents/io.github.crag-h4k.dotfiles.ghostty-quick-hide.plist
+.local/bin/ghostty-quick-hide
 {{ end -}}
 {{/* iterm2 Dynamic Profiles JSON (~/.config/iterm2, symlinked into ~/Library by
      install-iterm2.sh) are macOS-only and opt-in; iterm2 is now a terminal

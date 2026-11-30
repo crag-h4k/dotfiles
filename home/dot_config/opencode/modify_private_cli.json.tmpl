@@ -15,8 +15,14 @@
 #              (OpenCode's own OS banners and sounds; the tmux notifier in
 #              plugin/notify.ts is the single attention channel: visual,
 #              tmux-only, never popups); keybinds.leader and leader.timeout
-#              (the session-workflow plugin and tab bindings assume Ctrl+G);
-#              and the managed "plugins" directives below.
+#              (the leader stays on OpenCode's default Ctrl+X, which leaves
+#              Ctrl+G, OpenCode's default for the first message, to Home);
+#              the tab navigation keys (every direction key moves between
+#              tabs, so the four pane-focus and terminal defaults that sit on
+#              <leader> plus an arrow, and terminal.toggle on <leader>t, are
+#              released; the first message also answers to <leader>f for
+#              keyboards without a Home key); and the managed "plugins"
+#              directives below.
 #   SEEDED - written only when the leaf key is absent, one key at a time. A new
 #            dotfiles default reaches existing hosts; a value the TUI or the user
 #            set is never touched. Trade-off: a seeded key that is deleted comes
@@ -45,8 +51,12 @@
 # pin the yellow and cyan pills to the palette hues that gud-lucent defines,
 # with theme fallbacks for other themes. Full option reference: the package
 # README and schema.json.
-# Sidequest uses the same server/TUI package pin. Its focusKey option avoids
-# colliding with the Ctrl+G leader and is seeded without replacing local choices.
+# Sidequest uses the same server/TUI package pin. Its focusKey option is a leader
+# chord that no native binding uses; it is seeded without replacing local choices.
+# ./v2-plugins/attention-tabs is a local plugin in the object form, matched by its
+# path like any local entry. Its options are SEEDED per leaf: sort (off) and
+# jumpKey. The other options (toast, banner, tmuxSink, notifierCommand, debounceMs,
+# activeTtlMs) keep their in-plugin defaults so a later default reaches every host.
 #
 # ~/.config/opencode/cli.override.json is separate and wins at runtime: the
 # opencode2 wrapper exports it as OPENCODE_CLI_CONFIG_CONTENT. Nested objects
@@ -83,12 +93,17 @@ PILLBOX_OPTIONS = {
     },
 }
 
+# attention-tabs ships with sorting off until the old Mac focus bug is checked by
+# hand; both options are seeded per leaf, so a host that turns sorting on keeps it.
+ATTENTION_TABS_OPTIONS = {"sort": False, "jumpKey": "<leader>z"}
+
 MANAGED_PLUGINS = (
     "-opencode.prompt.footer",
     "./v2-plugins/agent-catalog",
     "./v2-plugins/demo",
     {"package": "opencode-pillbox-statusline@latest", "options": PILLBOX_OPTIONS},
     {"package": "opencode-sidequest@latest", "options": {"focusKey": "<leader>p"}},
+    {"package": "./v2-plugins/attention-tabs", "options": ATTENTION_TABS_OPTIONS},
 )
 # The local footer and the stock TUI half it replaced. A stale local path
 # fails to load, so the merge removes these instead of leaving them behind.
@@ -111,12 +126,18 @@ SETTINGS = (
     (("tabs", "scope"), "cwd", SEEDED),
     (("tabs", "layout"), "horizontal", SEEDED),
     (("tabs", "indicators"), "status", SEEDED),
-    (("keybinds", "leader"), "ctrl+g", OWNED),
-    (("keybinds", "session.tab.previous"), "<leader>h", SEEDED),
-    (("keybinds", "session.tab.next"), "<leader>l", SEEDED),
+    (("keybinds", "leader"), "ctrl+x", OWNED),
+    (("keybinds", "session.tab.previous"), "<leader>h,<leader>left,<leader>k,<leader>up", OWNED),
+    (("keybinds", "session.tab.next"), "<leader>l,<leader>right,<leader>j,<leader>down", OWNED),
     (("keybinds", "session.list"), "<leader>t", SEEDED),
-    (("keybinds", "session.first"), "home", SEEDED),
+    (("keybinds", "agent.cycle"), "shift+tab", SEEDED),
+    (("keybinds", "session.first"), "home,<leader>f", OWNED),
     (("keybinds", "session.sidebar.toggle"), "none", SEEDED),
+    (("keybinds", "pane.focus.left"), "none", OWNED),
+    (("keybinds", "pane.focus.right"), "none", OWNED),
+    (("keybinds", "terminal.select"), "none", OWNED),
+    (("keybinds", "terminal.close"), "none", OWNED),
+    (("keybinds", "terminal.toggle"), "none", OWNED),
     (("keybinds", "theme.switch"), "none", SEEDED),
     (("leader", "timeout"), 1500, OWNED),
     (("attention", "notifications"), False, OWNED),
@@ -130,6 +151,18 @@ SETTINGS = (
     (("animations",), True, SEEDED),
     (("diffs", "wrap"), "word", SEEDED),
     (("terminal", "title"), True, SEEDED),
+    # ---- Prompt submit keys: Enter inserts a newline, Option+Enter submits -------
+    # SEEDED per leaf, so a binding set in the TUI or by hand is never replaced.
+    # These ids bind to any focused textarea, which is the main prompt composer.
+    # The question form, dialog prompts, the command palette and the autocomplete
+    # popup hard-code Enter, so they keep acting on it. Option+Enter (alt+return)
+    # sends; it arrives as ESC CR inside tmux with extended-keys off, and OpenCode
+    # reads that as alt+return. It must stay out of input.newline, where it sits
+    # by default. super+return (Cmd+Enter) stays listed but is inert in Ghostty,
+    # which keeps super+enter for fullscreen; it works only where a host unbinds
+    # it or another terminal delivers it. Ghostty's defaults are not changed.
+    (("keybinds", "input.submit"), "super+return,alt+return", SEEDED),
+    (("keybinds", "input.newline"), "return,shift+return,ctrl+return,ctrl+j", SEEDED),
 )
 SEED_UNLESS = {("tabs", "mode"): (("tabs", "enabled"),)}
 

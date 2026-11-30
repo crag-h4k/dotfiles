@@ -17,25 +17,33 @@ CLI, server, plugin SDK, and terminal versions when diagnosing compatibility.
 - Keep generic configuration in source and preserve unmanaged `cli.override.json`,
   `override.zsh`, `remote.env`, and `v2-plugins/local`. Private permissions, provider
   connections, notification bridges, and server routing belong in the overlays.
-  The narrow Plan handoff-root permissions are portable managed exceptions;
-  host-specific handoff roots still need private rules.
+  The narrow Plan handoff-root permissions (the two fixed roots and
+  `<agentsDir>/plans`, rendered from `data.agentsDir`) are portable managed
+  exceptions; any other handoff root still needs a private rule. So are the
+  agent workspace rules: global external-directory and edit allows for
+  `<agentsDir>/scripts`, `tools`, and `scratch`, and Plan denials for the same
+  folders, because OpenCode appends global rules after Plan's built-in read-only
+  rule. `worktree.directory` is managed the same way, from `data.worktreesDir`.
 - Preserve merge-managed JSONC and unknown user settings. Inspect the renderer
   for the active V2 schema; older OpenCode flags and plugin APIs are not a basis
   for a fix. Do not silently alter account, model, or permission selection.
-  The managed shell policy allows both `prek *` and `pre-commit *` for local
-  checks; it does not replace host-specific permissions.
+  The managed shell policy allows `prek *`, `pre-commit *`, and the exact
+  `umask 022` setup used by local checks. Existing hook-driver allows receive
+  missing companion rules on apply; other umask values keep their existing policy.
 - `cli.json` is merge-managed by `modify_private_cli.json.tmpl` because V2's
   **Open settings** writes it. Keep the enforced set small: only keys that
   protect a dotfiles integration (`attention.*` so tmux stays the single alert
-  channel, the leader, the managed `plugins`). Seed every other default per leaf
+  channel, the leader and the tab navigation keys with the pane and terminal
+  defaults they replace, the managed `plugins`). Seed every other default per leaf
   and never overwrite it. Check the live schema at `opencode.ai/v2/cli.json`
   before adding a key, because the TUI rejects unknown settings, and keep
   `tabs.enabled` and `tabs.mode` from coexisting. Inline `cli.override.json`
   replaces arrays rather than merging them; do not move the managed `plugins`
   there. Extend `tests/test_merge_opencode_cli.py` with any ownership change.
 - The marked global permissions allow edit tools below `~/.agents/` and
-  `~/.claude/` so OC2 can maintain shared skills and Claude state. Keep that
-  scope deliberate: generic secret suffixes, cloud and SSH paths, and
+  `~/.claude/` so OC2 can maintain shared skills and Claude state, and below the
+  agent workspace's `scripts/`, `tools/`, and `scratch/`. Keep that scope
+  deliberate: generic secret suffixes, cloud and SSH paths, and
   `~/.claude.json` remain denied. Recursive shell deletion remains denied even
   inside these roots.
 - The server plugin merge owns marked registrations, not the whole array.
@@ -45,21 +53,29 @@ CLI, server, plugin SDK, and terminal versions when diagnosing compatibility.
   between competing versions. CLI-only plugin overrides remain separate.
 - Stage and check CLI/plugin runtime compatibility and required imports before
   switching the stable binary or runtime links. Preserve old releases on failure.
+  Retire the pre-npm `releases/` and `plugin-runtime/` trees only in the
+  installer, after a success that migrated nothing; chezmoi runs
+  `.chezmoiremove` before any script, too early for a release a link may still
+  use. Match the old installer's release names, never the whole prefix.
   Chezmoi must not manage runtime node_modules, npm lockfiles, or authentication.
   Resolve OpenTUI and Solid.js against the selected SDK's declared peers through
-  `npm-candidate.sh`. Runtime aging exceptions cover `@opencode/*` and
-  `@opentui/*`, not all npm packages. Metadata failure must not start installation.
+  `npm-candidate.sh`. Chezmoi-driven npm work, including the wrapper and runtime
+  sync, runs with `NPM_CONFIG_MIN_RELEASE_AGE=0` in its process environment only.
+  Do not add per-package aging exceptions or write the user's npm config. Metadata
+  failure must not start installation.
 - The footer is the `opencode-pillbox-statusline` package. Dotfiles owns its
   `@latest` reference in both config files, the `opencode.jsonc` reference audit, and the
   seeded `cli.json` color options; pill behavior, quota sources, and their
-  tests belong upstream. Review a new release before an explicit plugin update; keep
+  tests belong upstream. OpenCode installs `@latest` releases on its own (startup
+  and every 24 hours), so a published release reaches every host without a
+  dotfiles change; do not document a review gate it does not have. Keep
   Copilot tiers opt-in. Keep color overrides as theme tokens with a fallback,
   not palette hex values; `tests/test_opencode_theme.py` proves the hues.
   Retire a removed managed entry through `RETIRED_PLUGINS` in the `cli.json`
   merge and its files through `home/.chezmoiremove`.
 - Sidequest uses the same `@latest` reference in both config files so terminal options reach its
-  single TUI instance. Seed its `focusKey` option to `<leader>p`; `ctrl+g` remains
-  the dotfiles leader. Plugin command IDs are not valid `cli.json.keybinds` keys.
+  single TUI instance. Seed its `focusKey` option to `<leader>p`; the leader stays
+  on OpenCode's default `ctrl+x`. Plugin command IDs are not valid `cli.json.keybinds` keys.
   Free the stock sidebar toggle for `<leader>b` while preserving custom bindings
   and private plugin options. The panel implementation and its tests belong in
   the Sidequest repository. Keep Pillbox's Sidequest pill disabled until its
@@ -82,6 +98,51 @@ CLI, server, plugin SDK, and terminal versions when diagnosing compatibility.
   Before the first prompt creates a session, Shift+Tab falls through to the
   native home-screen agent cycle. Do not create or query a session merely to
   select the initial mode, and return `false` synchronously for that key path.
+  Seed `keybinds.agent.cycle` to `shift+tab` in `cli.json`; preserve explicit
+  local bindings, including disabled values.
+- The prompt send chord is Option+Enter. `cli.json` seeds `keybinds.input.submit`
+  to `super+return,alt+return` and `keybinds.input.newline` to
+  `return,shift+return,ctrl+return,ctrl+j`. Keep `alt+return` in submit and out
+  of newline. Do not move Ghostty's defaults to make Cmd+Enter work: it keeps
+  `super+enter` for fullscreen, `super+return` stays listed for hosts that unbind
+  it themselves, and the Ghostty render test guards that the managed config
+  neither binds nor unbinds `cmd+enter`. Ctrl+Enter and Shift+Enter are native
+  newline chords and lose their modifier in tmux without `extended-keys`. The
+  ids bind to any focused textarea, while forms, dialogs, and the autocomplete
+  popup hard-code Enter. Recheck the ids and chords against the installed
+  OpenCode before changing them.
+- Option word movement and deletion use OpenCode's native `input.word.*` and
+  `input.delete.word.*` defaults. Do not seed them in `cli.json`; the merge test
+  pins that, so a later upstream default still arrives. The macOS Ghostty arm sets
+  `macos-option-as-alt = true` for the letter chords, so either Option key works;
+  Linux needs no setting because Alt already arrives as Alt, and the iTerm2 profiles
+  send Esc+ from both Option keys and set `Treat Option as Alt` for the arrows. If that setting changes,
+  recheck Option+Enter: it relies on Ghostty sending non-printing Option chords
+  as Alt.
+- The attention-tabs CLI plugin (`v2-plugins/attention-tabs`) owns tab order, the
+  jump command, the toast and banner, and the optional tmux tint. The persistent
+  banner and the elsewhere tint exclude unread completion; those tabs still rank and
+  sort, and the tab in view keeps its own completion tint. The sink sends its first
+  state even when it is `clear` and releases the tint on cleanup, because a keypress
+  cannot clear an elsewhere tint. A reload starts the new controller within a few
+  milliseconds of the old one's release and the notifier takes about 100 ms, so a
+  tint waits `SINK_SETTLE_MS` before it is sent; a clear never waits. Keep
+  the ranking in `rank.mjs` (pure, no host imports) and everything that needs a fake
+  context in `controller.mjs`, so `tests/test_opencode_attention_*.mjs` run without
+  OpenCode.
+  Setup runs more than once, so cleanup must remove every listener, timer, and
+  stored entry. Start the notifier detached and never await it. `ui.tabs.move`
+  applies in call order but a read in the same tick still shows the old order, and
+  focus follows the session, not the index. Plan indexes with remove-then-insert
+  semantics, never move a tab that any live TUI has active, and keep sorting
+  seeded off until the macOS focus behavior is checked by hand. Plugin storage syncs
+  across TUI processes; keep the shared active set small and TTL-bound. Do not
+  bring back `plugins/priority-tabs`: its viewed-time tiebreak reordered every
+  visited tab.
+- Seed `experimental.location_idle_timeout: false` in the server config, keeping
+  local durations and other experimental fields/comments. It requires OpenCode
+  2.1.2 (#57476); #57416 protects pending questions, permissions, and background jobs
+  from idle eviction. A client-only change cannot configure a remote server.
 - The agent-catalog CLI plugin reads OpenCode's agent registry for the current
   location. Open it through the command palette as **Browse configured agents**
   or run `/subagents` or `/subagents-catalog`. It is read-only: browsing an agent

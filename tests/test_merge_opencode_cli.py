@@ -5,7 +5,9 @@ OpenCode V2's Open settings dialog writes ~/.config/opencode/cli.json, so the fi
 merge-managed instead of overwritten. These tests pin the ownership contract:
 
   OWNED   "$schema", attention.notifications/sound = false, keybinds.leader,
-          leader.timeout, the managed "plugins" directives, and their npm pins.
+          leader.timeout, the tab navigation keys and the pane and terminal
+          defaults they displace, the managed "plugins" directives, and their
+          npm pins.
   SEEDED  every other default and managed plugin option, one leaf key at a time,
           only when absent.
   KEPT    everything else, including keys this script has never heard of.
@@ -51,12 +53,16 @@ PILLBOX = {
 
 SIDEQUEST = {"package": SIDEQUEST_PIN, "options": {"focusKey": "<leader>p"}}
 
+ATTENTION_PATH = "./v2-plugins/attention-tabs"
+ATTENTION = {"package": ATTENTION_PATH, "options": {"sort": False, "jumpKey": "<leader>z"}}
+
 MANAGED_PLUGINS = [
     "-opencode.prompt.footer",
     "./v2-plugins/agent-catalog",
     "./v2-plugins/demo",
     PILLBOX,
     SIDEQUEST,
+    ATTENTION,
 ]
 
 # What the previous dotfiles release wrote for a fresh host.
@@ -72,12 +78,18 @@ BASELINE = {
     "theme": {"name": "gud-lucent", "mode": "system"},
     "tabs": {"mode": "on", "scope": "cwd", "layout": "horizontal", "indicators": "status"},
     "keybinds": {
-        "leader": "ctrl+g",
-        "session.tab.previous": "<leader>h",
-        "session.tab.next": "<leader>l",
+        "leader": "ctrl+x",
+        "session.tab.previous": "<leader>h,<leader>left,<leader>k,<leader>up",
+        "session.tab.next": "<leader>l,<leader>right,<leader>j,<leader>down",
         "session.list": "<leader>t",
-        "session.first": "home",
+        "agent.cycle": "shift+tab",
+        "session.first": "home,<leader>f",
         "session.sidebar.toggle": "none",
+        "pane.focus.left": "none",
+        "pane.focus.right": "none",
+        "terminal.select": "none",
+        "terminal.close": "none",
+        "terminal.toggle": "none",
         "theme.switch": "none",
     },
     "leader": {"timeout": 1500},
@@ -94,6 +106,15 @@ BASELINE = {
     "diffs": {"wrap": "word"},
     "terminal": {"title": True},
 }
+
+# ---- Prompt submit keys: Enter inserts a newline, Option+Enter submits ---------
+# Seeded only; see the matching block in modify_private_cli.json.tmpl. Kept apart
+# from BASELINE so it merges cleanly with other keybind work.
+PROMPT_KEYS = {
+    "input.submit": "super+return,alt+return",
+    "input.newline": "return,shift+return,ctrl+return,ctrl+j",
+}
+BASELINE["keybinds"].update(PROMPT_KEYS)
 
 
 def render(directory: Path, data: str = "") -> Path:
@@ -189,15 +210,22 @@ def test_sidequest_frees_only_the_stock_sidebar_binding(script, binding, expecte
     current = {"keybinds": {
         "session.sidebar.toggle": binding,
         "session.child.next": "right",
-        "session.tab.previous": "alt+h",
+        "session.new": "alt+n",
     }}
     once = merge(script, current)
     keys = once["keybinds"]
     assert keys["session.sidebar.toggle"] == expected
-    assert keys["leader"] == "ctrl+g"
+    assert keys["leader"] == "ctrl+x"
     assert keys["session.child.next"] == "right"
-    assert keys["session.tab.previous"] == "alt+h"
+    assert keys["session.new"] == "alt+n"
     assert "sidequest.dag.focus" not in keys
+    assert merge(script, once) == once
+
+
+@pytest.mark.parametrize("binding", ["alt+a", ["shift+tab", "alt+a"], {"key": "shift+tab", "fallthrough": True}, False, "none"])
+def test_native_agent_cycle_preserves_explicit_bindings(script, binding):
+    once = merge(script, {"keybinds": {"agent.cycle": binding}})
+    assert once["keybinds"]["agent.cycle"] == binding
     assert merge(script, once) == once
 
 
@@ -225,7 +253,15 @@ def test_unknown_keys_and_groups_survive_in_place(script):
     [
         (("attention", "notifications"), True),
         (("attention", "sound"), True),
-        (("keybinds", "leader"), "ctrl+x"),
+        (("keybinds", "leader"), "ctrl+g"),
+        (("keybinds", "session.tab.previous"), "alt+h"),
+        (("keybinds", "session.tab.next"), "alt+l"),
+        (("keybinds", "session.first"), "ctrl+g"),
+        (("keybinds", "pane.focus.left"), "<leader>left"),
+        (("keybinds", "pane.focus.right"), "<leader>right"),
+        (("keybinds", "terminal.select"), "<leader>down"),
+        (("keybinds", "terminal.close"), "<leader>up"),
+        (("keybinds", "terminal.toggle"), "<leader>t"),
         (("leader", "timeout"), 2000),
         (("$schema",), "https://opencode.ai/cli.json"),
     ],
@@ -244,6 +280,31 @@ def test_owned_keys_are_restored(script, path, wrong):
     for key in path:
         node = node[key]
     assert node == expected
+
+
+def test_previous_release_keybinds_move_to_the_default_leader(script):
+    previous = {"keybinds": {
+        "leader": "ctrl+g",
+        "session.tab.previous": "<leader>h",
+        "session.tab.next": "<leader>l",
+        "session.first": "home",
+        "session.list": "<leader>s",
+    }}
+    keys = merge(script, previous)["keybinds"]
+    for action in ("leader", "session.tab.previous", "session.tab.next", "session.first"):
+        assert keys[action] == BASELINE["keybinds"][action], action
+    assert keys["session.list"] == "<leader>s", "a seeded binding the user changed stays"
+    for action in ("pane.focus.left", "pane.focus.right", "terminal.select", "terminal.close", "terminal.toggle"):
+        assert keys[action] == "none", action
+
+
+def test_no_two_managed_actions_share_a_leader_chord():
+    chords = {}
+    for action, value in BASELINE["keybinds"].items():
+        for chord in str(value).split(","):
+            if chord.startswith("<leader>"):
+                chords.setdefault(chord, []).append(action)
+    assert {chord: actions for chord, actions in chords.items() if len(actions) > 1} == {}
 
 
 def test_enforcing_attention_leaves_its_other_settings_alone(script):
@@ -272,6 +333,7 @@ def test_new_defaults_are_seeded_one_leaf_at_a_time(script):
     assert merged["tabs"]["scope"] == "cwd"
     assert merged["session"]["sidebar"] == "auto"
     assert merged["session"]["permissions"] == "prompt"
+    assert merged["keybinds"]["agent.cycle"] == "shift+tab"
     assert list(merged["tabs"])[0] == "layout"
 
 
@@ -335,6 +397,7 @@ def test_plugin_directives_and_local_entries_are_preserved_in_order(script):
         "./v2-plugins/agent-catalog",
         PILLBOX,
         SIDEQUEST,
+        ATTENTION,
     ]
     assert plugins[3] is not local and plugins[3] == local
 
@@ -348,6 +411,7 @@ def test_removed_managed_plugin_is_added_back_at_the_end(script):
         "./v2-plugins/agent-catalog",
         PILLBOX,
         SIDEQUEST,
+        ATTENTION,
     ]
 
 
@@ -355,7 +419,7 @@ def test_object_form_managed_plugin_counts_as_present_and_keeps_options(script):
     entry = {"package": "./v2-plugins/agent-catalog", "options": {"compact": True}}
     plugins = merge(script, {"plugins": [entry]})["plugins"]
     assert plugins.count(entry) == 1
-    assert plugins == [entry, "-opencode.prompt.footer", "./v2-plugins/demo", PILLBOX, SIDEQUEST]
+    assert plugins == [entry, "-opencode.prompt.footer", "./v2-plugins/demo", PILLBOX, SIDEQUEST, ATTENTION]
 
 
 def test_plugins_are_not_duplicated_on_reapply(script):
@@ -381,6 +445,7 @@ def test_retired_footer_entries_are_stripped_from_an_existing_host(script):
         "./v2-plugins/demo",
         PILLBOX,
         SIDEQUEST,
+        ATTENTION,
     ]
     assert merge(script, once) == once
 
@@ -388,6 +453,52 @@ def test_retired_footer_entries_are_stripped_from_an_existing_host(script):
 def test_previous_fresh_install_converges_on_the_new_baseline(script):
     previous = dict(BASELINE, plugins=RETIRED_DEFAULT_PLUGINS)
     assert merge(script, previous) == BASELINE
+
+
+def attention_entries(plugins):
+    return [p for p in plugins if (p.get("package") if isinstance(p, dict) else p) == ATTENTION_PATH]
+
+
+def test_attention_tabs_is_managed_by_its_path_with_sorting_seeded_off(script):
+    plugins = merge(script, {})["plugins"]
+    assert attention_entries(plugins) == [ATTENTION]
+    assert plugins[-1] == ATTENTION
+    # Only these two are seeded; the rest keep their in-plugin defaults.
+    assert set(plugins[-1]["options"]) == {"sort", "jumpKey"}
+    assert plugins[-1]["options"]["sort"] is False
+
+
+@pytest.mark.parametrize("existing", [
+    ATTENTION_PATH,
+    {"package": ATTENTION_PATH},
+    {"package": ATTENTION_PATH, "options": {"sort": True}},
+])
+def test_attention_tabs_converges_to_one_object_entry_and_is_idempotent(script, existing):
+    once = merge(script, {"plugins": ["./v2-plugins/local/x", existing]})
+    assert len(attention_entries(once["plugins"])) == 1
+    assert once["plugins"][0] == "./v2-plugins/local/x"
+    entry = once["plugins"][1]
+    assert entry["package"] == ATTENTION_PATH
+    assert entry["options"]["jumpKey"] == "<leader>z"
+    assert entry["options"]["sort"] is (isinstance(existing, dict) and existing.get("options", {}).get("sort", False))
+    assert merge(script, once) == once
+
+
+def test_a_host_that_turns_sorting_on_keeps_it_and_its_other_options(script):
+    edited = {
+        "package": ATTENTION_PATH,
+        "options": {"sort": True, "jumpKey": "<leader>g", "toast": False, "futureOption": 1},
+        "futureField": "keep",
+    }
+    once = merge(script, {"plugins": [edited]})
+    assert once["plugins"][0] == edited
+    assert merge(script, once) == once
+
+
+def test_a_dash_control_for_attention_tabs_survives_the_merge(script):
+    plugins = merge(script, {"plugins": ["-dotfiles.attention-tabs"]})["plugins"]
+    assert plugins[0] == "-dotfiles.attention-tabs"
+    assert attention_entries(plugins) == [ATTENTION]
 
 
 def test_pillbox_pin_bump_rewrites_the_spec_and_keeps_user_options(script, tmp_path):
@@ -561,7 +672,7 @@ def test_chezmoi_reapply_after_tui_edits_keeps_them_without_a_prompt(sandbox):
             "tabs.layout": "vertical",
             "highlights": False,
             "attention.notifications": True,
-            "keybinds.leader": "ctrl+x",
+            "keybinds.leader": "ctrl+g",
         }
     )
     result = sandbox.chezmoi(sandbox.merge_source, "apply")
@@ -572,7 +683,7 @@ def test_chezmoi_reapply_after_tui_edits_keeps_them_without_a_prompt(sandbox):
     assert data["tabs"]["layout"] == "vertical"
     assert data["highlights"] is False
     assert data["attention"]["notifications"] is False
-    assert data["keybinds"]["leader"] == "ctrl+g"
+    assert data["keybinds"]["leader"] == "ctrl+x"
     assert sandbox.target.stat().st_mode & 0o777 == 0o600
     assert sandbox.chezmoi(sandbox.merge_source, "diff").stdout == ""
 
@@ -582,11 +693,13 @@ def test_chezmoi_updated_managed_default_reaches_an_existing_host(sandbox):
     sandbox.tui_edit(**{"leader.timeout": 900})
     data = json.loads(sandbox.target.read_text())
     del data["diffs"]
+    del data["keybinds"]["agent.cycle"]
     sandbox.target.write_text(json.dumps(data))
     assert sandbox.chezmoi(sandbox.merge_source, "apply").returncode == 0
     data = json.loads(sandbox.target.read_text())
     assert data["leader"]["timeout"] == 1500
     assert data["diffs"] == {"wrap": "word"}
+    assert data["keybinds"]["agent.cycle"] == "shift+tab"
 
 
 def test_chezmoi_migrates_a_previously_plain_managed_file(sandbox):
@@ -613,3 +726,127 @@ def test_chezmoi_leaves_the_local_override_untouched_and_unmerged(sandbox):
     data = json.loads(sandbox.target.read_text())
     assert data["session"]["sidebar"] == "hide"
     assert data["plugins"] == MANAGED_PLUGINS
+
+
+# ---- Prompt submit keys: Enter inserts a newline, Option+Enter submits ---------
+# input.submit and input.newline bind to any focused textarea; forms, dialogs and
+# the autocomplete popup keep acting on Enter. Both are SEEDED, never owned.
+def chords(value):
+    return set(value.split(","))
+
+
+def test_enter_makes_a_newline_and_option_enter_submits(script):
+    keys = merge(script, {})["keybinds"]
+    submit, newline = chords(keys["input.submit"]), chords(keys["input.newline"])
+    assert "alt+return" in submit, "Option+Enter, which tmux also delivers as ESC CR"
+    assert "super+return" in submit, "Cmd+Enter, for a host that frees it from Ghostty"
+    assert "return" in newline and "return" not in submit
+    assert {"shift+return", "ctrl+return", "ctrl+j"} <= newline, "the native newline chords stay"
+    # A chord on both actions is ambiguous, and Alt+Enter is a newline by default.
+    assert submit.isdisjoint(newline)
+
+
+@pytest.mark.parametrize("action", sorted(PROMPT_KEYS))
+@pytest.mark.parametrize("binding", [
+    "ctrl+s",
+    "return",
+    ["ctrl+s", "alt+return"],
+    {"key": "ctrl+s", "fallthrough": True},
+    "none",
+    False,
+    None,
+])
+def test_prompt_keys_a_user_set_are_never_replaced(script, action, binding):
+    once = merge(script, {"keybinds": {action: binding}})
+    assert once["keybinds"][action] == binding
+    assert merge(script, once) == once
+
+
+def test_prompt_keys_are_seeded_one_at_a_time(script):
+    only_submit = merge(script, {"keybinds": {"input.submit": "ctrl+s"}})["keybinds"]
+    assert only_submit["input.submit"] == "ctrl+s"
+    assert only_submit["input.newline"] == PROMPT_KEYS["input.newline"]
+    only_newline = merge(script, {"keybinds": {"input.newline": "ctrl+j"}})["keybinds"]
+    assert only_newline["input.newline"] == "ctrl+j"
+    assert only_newline["input.submit"] == PROMPT_KEYS["input.submit"]
+
+
+def test_prompt_keys_leave_unrelated_keybinds_alone(script):
+    mine = {
+        "prompt.submit": "ctrl+enter",
+        "prompt.clear": "ctrl+u",
+        "input.move.left": "left",
+        "dialog.select.submit": "return",
+        "prompt.autocomplete.select": "tab",
+        "session.new": "alt+n",
+    }
+    keys = merge(script, {"keybinds": dict(mine)})["keybinds"]
+    for action, binding in mine.items():
+        assert keys[action] == binding, action
+    assert "prompt.submit" not in merge(script, {})["keybinds"], "no native default to seed"
+    for action in ("leader", "session.list", "agent.cycle"):
+        assert keys[action] == BASELINE["keybinds"][action], action
+
+
+def test_chezmoi_prompt_keys_reach_an_existing_host_and_a_user_choice_stays(sandbox):
+    assert sandbox.chezmoi(sandbox.merge_source, "apply").returncode == 0
+    data = json.loads(sandbox.target.read_text())
+    del data["keybinds"]["input.submit"]
+    data["keybinds"]["input.newline"] = "ctrl+j"
+    sandbox.target.write_text(json.dumps(data))
+    result = sandbox.chezmoi(sandbox.merge_source, "apply")
+    assert result.returncode == 0, result.stderr
+    keys = json.loads(sandbox.target.read_text())["keybinds"]
+    assert keys["input.submit"] == PROMPT_KEYS["input.submit"]
+    assert keys["input.newline"] == "ctrl+j"
+    assert sandbox.chezmoi(sandbox.merge_source, "diff").stdout == ""
+
+
+# ---- Option word keys: OpenCode's native defaults, never seeded ----------------
+# OpenCode already binds Option word movement and deletion (2.2.5: alt+b/f/d,
+# alt+left/right, alt+backspace, alt+delete). The merge leaves these ids alone so
+# a later upstream default still reaches every host, and a user's value stays.
+# Ghostty's macos-option-as-alt = left is what makes Option+B/F/D arrive as Alt.
+WORD_KEYS = (
+    "input.word.backward",
+    "input.word.forward",
+    "input.delete.word.backward",
+    "input.delete.word.forward",
+)
+OPTION_WORD_CHORDS = {
+    "alt+b", "alt+f", "alt+d", "alt+left", "alt+right", "alt+backspace", "alt+delete",
+}
+
+
+def _canonical(chord):
+    """Spell Option and Meta as Alt, so a synonym cannot sneak past the check."""
+    *mods, key = chord.strip().lower().split("+")
+    folded = {"alt" if mod in ("option", "opt", "meta") else mod for mod in mods}
+    return "+".join([*sorted(folded), key])
+
+
+def test_option_word_keys_stay_on_native_defaults(script):
+    keys = merge(script, {})["keybinds"]
+    for action in WORD_KEYS:
+        assert action not in keys, f"{action} is left to OpenCode's native default"
+    # No managed keybind may take an Option or Alt word chord away from the
+    # composer, however the chord is spelled. The merge is not OS-gated, so this
+    # holds on macOS and Linux alike.
+    managed = {_canonical(chord) for value in keys.values() if isinstance(value, str)
+               for chord in value.split(",")}
+    assert managed.isdisjoint(OPTION_WORD_CHORDS)
+
+
+def test_canonical_chord_folds_option_and_meta_into_alt():
+    assert _canonical("option+b") == "alt+b"
+    assert _canonical("Meta+Left") == "alt+left"
+    assert _canonical("ctrl+opt+b") == "alt+ctrl+b"
+    assert _canonical("alt+b") == "alt+b"
+
+
+@pytest.mark.parametrize("action", WORD_KEYS)
+@pytest.mark.parametrize("binding", ["ctrl+left", "none", ["alt+b", "ctrl+left"]])
+def test_option_word_keys_a_user_set_are_kept(script, action, binding):
+    once = merge(script, {"keybinds": {action: binding}})
+    assert once["keybinds"][action] == binding
+    assert merge(script, once) == once

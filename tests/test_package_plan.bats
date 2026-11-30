@@ -4,13 +4,13 @@
 
 PLANNER="${BATS_TEST_DIRNAME}/../scripts/package-plan.sh"
 
-@test "OpenCode bundles pinned MCP runtimes and Node on both platforms" {
+@test "OpenCode bundles floating SSH MCP, pinned Caveman, and Node on both platforms" {
   for os in macos debian; do
     run env DOTFILES_PLAN_OS="$os" DOTFILES_PLAN_ASSUME_MISSING=1 \
       INSTALL_AI_OPENCODE=true bash "$PLANNER" --records
     [ "$status" -eq 0 ]
     [[ "$output" == *$'npm\t@caveman-ai/cli\tplanned\tpinned:2.1.0\t'* ]]
-    [[ "$output" == *$'npm\tssh-mcp\tplanned\tpinned:2.18.0\t'* ]]
+    [[ "$output" == *$'npm\tssh-mcp\tplanned\tfloating\t'* ]]
     if [[ "$os" == macos ]]; then
       [[ "$output" == *$'brew-formula\tnode\t'* ]]
     else
@@ -247,6 +247,32 @@ STUB
   [ "$(grep -c 'list -g --depth=0 --parseable --prefix .*\.local$' "$log")" -eq 1 ]
   [ "$(grep -c 'outdated -g --json --prefix .*opencode2' "$log")" -eq 1 ]
   [ "$(grep -c 'outdated -g --json --prefix .*\.local$' "$log")" -eq 1 ]
+}
+
+@test "npm inventory runs at release age 0 over an inherited cooldown" {
+  local stubdir="${BATS_TEST_TMPDIR}/npm-age" log="${BATS_TEST_TMPDIR}/npm-age.log"
+  mkdir -p "$stubdir"
+  cat > "${stubdir}/brew" <<'STUB'
+#!/bin/sh
+exit 0
+STUB
+  cat > "${stubdir}/npm" <<STUB
+#!/bin/sh
+printf '%s %s\n' "\$1" "\${NPM_CONFIG_MIN_RELEASE_AGE:-unset}" >> "${log}"
+case "\$1" in
+  outdated) printf '{}' ;;
+esac
+STUB
+  chmod +x "${stubdir}/brew" "${stubdir}/npm"
+
+  run env PATH="${stubdir}:${PATH}" NPM_CONFIG_MIN_RELEASE_AGE=3 DOTFILES_PLAN_OS=macos \
+    DOTFILES_PLAN_APPROVED=1 INSTALL_NEOVIM=true INSTALL_AI_OPENCODE=true \
+    bash "$PLANNER" --records
+
+  [ "$status" -eq 0 ]
+  grep -q '^list 0$' "$log"
+  grep -q '^outdated 0$' "$log"
+  [ "$(sort -u "$log" | grep -vc ' 0$')" -eq 0 ]
 }
 
 @test "managed Ghostty cask remains eligible for update" {

@@ -96,6 +96,8 @@ class LayoutRejectionTests(unittest.TestCase):
         (canonical / "ov-experience-memory/readonly_SKILL.md").touch()
         (canonical / "openviking-cleanup").mkdir()
         (canonical / "openviking-cleanup/readonly_SKILL.md").touch()
+        (canonical / "openviking-import").mkdir()
+        (canonical / "openviking-import/readonly_SKILL.md").touch()
         for skill_id in VALIDATOR.CAVEMAN_SKILL_IDS:
             private_dir = canonical / f"private_{skill_id}"
             private_dir.mkdir()
@@ -159,6 +161,20 @@ class RepositoryContractTests(unittest.TestCase):
             self.assertTrue(any("discovery ID" in finding for finding in findings))
             self.assertTrue(any("pre-approve" in finding for finding in findings))
             self.assertTrue(any("MIT notice" in finding for finding in findings))
+
+    def test_skills_read_the_directory_variables_that_zshenv_exports(self) -> None:
+        self.assertEqual(VALIDATOR.validate_directory_contract(REPO_ROOT), [])
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        root = Path(temp_dir.name)
+        for relative in ("home/dot_zshenv.tmpl", *VALIDATOR.DIRECTORY_VARIABLES.values()):
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("unrelated\n")
+        findings = VALIDATOR.validate_directory_contract(root)
+        for name, skill in VALIDATOR.DIRECTORY_VARIABLES.items():
+            self.assertIn(f"home/dot_zshenv.tmpl does not export {name}", findings)
+            self.assertIn(f"{skill}: does not read {name}", findings)
 
     def test_public_scan_covers_the_ricer_definition(self) -> None:
         relative = "home/dot_config/opencode/agents/ricer.md"
@@ -300,6 +316,7 @@ class SkillDeploymentTests(unittest.TestCase):
         self.assertIn("Keep my custom rule.", first)
         self.assertIn("`question` tool", first)
         self.assertIn("Before any mutating Git operation", first)
+        self.assertIn("chore: merge <base> into <branch>", first)
         self.assertIn("at least two candidate commit messages", first)
         self.assertIn("Release Please Conventional Commit", first)
         self.assertIn("Before `terraform apply` or `terraform destroy`", first)
@@ -308,12 +325,24 @@ class SkillDeploymentTests(unittest.TestCase):
         self.assertEqual(first.count(search_start), 1)
         search_body = first.split(search_start)[1].split(search_end)[0]
         self.assertIn("`rg`", search_body)
+        workspace_start = "<!-- dotfiles:agent-workspace:start -->"
+        workspace_end = "<!-- dotfiles:agent-workspace:end -->"
+        self.assertEqual(first.count(workspace_start), 1)
+        workspace_body = first.split(workspace_start)[1].split(workspace_end)[0]
+        # The rule names the rendered agent workspace (default ~/agents), not a
+        # placeholder, so agents can write there without resolving anything.
+        for subdir in ("scripts", "tools", "scratch", "tmp"):
+            self.assertIn(f"`{self.destination}/agents/{subdir}", workspace_body)
+        self.assertNotIn("{agents}", workspace_body)
         self.run_chezmoi("apply", "--", str(target))
         self.assertEqual(target.read_text(), first)
         old = first.replace(
             "Before any mutating Git operation (including add, commit, push, rm, reset,\n"
             "clean, checkout, restore, and worktree changes), use `question` to get my\n"
             "explicit authorization for that operation. Read-only Git operations are fine.\n"
+            "Fetching a base branch and merging it into the current feature branch (no\n"
+            "rebase, no force, message `chore: merge <base> into <branch>`) is pre-approved;\n"
+            "a push still needs approval.\n"
             "Before a commit, present at least two candidate commit messages that follow\n"
             "this repo's Release Please Conventional Commit conventions, then ask me to\n"
             "choose one with `question`. Permission prompts do not replace this decision.\n"
@@ -350,6 +379,40 @@ class SkillDeploymentTests(unittest.TestCase):
         self.run_chezmoi("apply", "--", str(target))
         self.assertEqual(target.read_text(), selected)
         target.write_text(selected.replace(memory_body, "\nOld memory rule.\n"))
+        self.run_chezmoi("apply", "--", str(target))
+        self.assertEqual(target.read_text(), selected)
+        self.config.write_text(VALIDATOR.component_config({"opencode"}))
+        self.run_chezmoi("apply", "--", str(target))
+        self.assertEqual(target.read_text(), without)
+
+    def test_soul_block_is_managed_and_continuity_follows_openviking(self) -> None:
+        target = self.destination / ".config/opencode/AGENTS.md"
+        target.parent.mkdir(parents=True)
+        target.write_text("# Local rules\n\nKeep my custom rule.\n")
+        target.chmod(0o600)
+        start = "<!-- dotfiles:soul:start -->"
+        end = "<!-- dotfiles:soul:end -->"
+        self.config.write_text(VALIDATOR.component_config({"opencode"}))
+        self.run_chezmoi("apply", "--", str(target))
+        without = target.read_text()
+        self.assertIn("Keep my custom rule.", without)
+        self.assertEqual(without.count(start), 1)
+        body = without.split(start)[1].split(end)[0]
+        for heading in ("## Soul", "### Vibe", "### Core truths", "### Boundaries",
+                        "### Praise and pushback"):
+            self.assertIn(heading, body)
+        self.assertNotIn("### Continuity", body)
+        self.assertNotIn("OpenViking", body)
+        self.run_chezmoi("apply", "--", str(target))
+        self.assertEqual(target.read_text(), without)
+        self.config.write_text(VALIDATOR.component_config({"opencode", "openviking"}))
+        self.run_chezmoi("apply", "--", str(target))
+        selected = target.read_text()
+        self.assertEqual(selected.count(start), 1)
+        selected_body = selected.split(start)[1].split(end)[0]
+        self.assertIn("### Continuity", selected_body)
+        self.assertIn("OpenViking", selected_body)
+        target.write_text(selected.replace(selected_body, "\nOld soul.\n"))
         self.run_chezmoi("apply", "--", str(target))
         self.assertEqual(target.read_text(), selected)
         self.config.write_text(VALIDATOR.component_config({"opencode"}))

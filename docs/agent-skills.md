@@ -56,9 +56,29 @@ An interrupted migration leaves an owner-only journal at
 `~/.local/state/dotfiles/claude-skills-migration.json`; later applies stop until
 that state is reviewed instead of guessing how to continue.
 
+A missing legacy directory has nothing to migrate, so apply continues. So does a
+`~/.claude/skills` this account cannot list (no read or search permission): the
+hook and helper say they are skipping the migration and exit cleanly. Chezmoi still
+has to write the managed link, so a non-empty directory it cannot open stays yours
+to fix. It fails loudly and removes nothing.
+
+A `~/.claude` you own but cannot search is a different case, because it hides a real
+skills directory from every check, and chezmoi would repair the mode and replace
+that directory with the link without a backup. While the managed skills link is
+selected, the hook runs `chmod u+rwx` on it, prints one line saying so, and then
+treats the skills as above: the review gate comes first. It changes only the owner
+bits, and never touches a symlink, a directory that is already searchable, or one
+owned by another account. If the `chmod` fails, the hook warns and continues, and
+chezmoi's own repair of the mode can still replace the directory. Fix the mode by
+hand before applying in that case.
+
+Conflicts, unsafe ownership, and unexpected link targets on a readable directory
+keep stopping the apply.
+
 Selecting `ai > openviking` adds two unmodified upstream instruction skills,
 `openviking-memory` and `openviking-skills`, plus a local `ov-experience-memory`
-adapter and approval-first `openviking-cleanup` skill. The adapter's pinned
+adapter, an approval-first `openviking-cleanup` skill, and a plan-first
+`openviking-import` skill that runs as an OpenCode 2 DAG. The adapter's pinned
 upstream text stays outside skill discovery. These entries follow the same
 canonical-store and Agent Skills link pattern, but their downloads and links are
 gated on OpenViking only. Native discovery avoids the plugin's unsupported
@@ -134,17 +154,26 @@ unless the current request authorizes them. In Plan mode the skill and read-only
 snapshot script remain available; only files under the configured handoff root
 can be edited for save or close, not project files.
 With `ai > opencode` selected, the managed Plan permissions allow edits to
-`<Project>/<slug>-handoff-<YYYY-MM-DD>.md` under
-`~/.local/share/agent-handoffs/` and `/opt/ai/handoffs/`. Sensitive file
-suffixes and other filenames are denied inside those roots. Review any
-later private Plan rules before relying on that boundary. The rules also allow
-external access to the installed handoff snapshot script. Use the home path as
-the handoff root on a new machine, or configure a narrow private rule for a
-different root. The skill still requires the root in the request or harness
-instructions; the permission rule does not choose or create it. A higher-priority
-harness policy can still block edits.
-The handoff root comes from the user or from harness instructions. The skill
-does not invent one. The snapshot script prints git state only. It does not
+`<Project>/<slug>-handoff-<YYYY-MM-DD>.md` under three roots:
+`~/.local/share/agent-handoffs/`, `/opt/ai/handoffs/`, and `<agentsDir>/plans/`,
+where `<agentsDir>` is `data.agentsDir` (default `$HOME/agents`), the agent
+workspace, rendered as a literal absolute path. Sensitive file suffixes and other
+filenames are denied inside those roots. Plan may read the workspace's
+`scripts/`, `tools/`, and `scratch/` folders but not edit them. Review any later private Plan rules before relying on that
+boundary. The rules also allow external access to the installed handoff snapshot
+script. For a different root, configure a narrow private rule. The permission
+rule does not choose or create a root. A higher-priority harness policy can still
+block edits.
+
+The handoff root comes from the user, then from harness instructions, then from
+`$DOTFILES_AGENTS_DIR/plans` when that variable is set (`data.agentsDir`; see
+[Worktree and agent directories](operation.md#worktree-and-agent-directories)).
+Otherwise the skill asks; it does not invent one. The managed Plan rules cover
+`$DOTFILES_AGENTS_DIR/plans`, so Plan mode can save handoffs there with no private
+rule. If you change `data.agentsDir`, the next apply rewrites the managed block for
+the new location.
+
+The snapshot script prints git state only. It does not
 print the environment or file contents. Chezmoi installs it read-only and
 executable so the skill can invoke it directly. A draft that contains a private-key
 block, a cloud access key, a service token, or a password assignment is not
@@ -185,12 +214,15 @@ CI reruns, and merge require their own scoped authorization. Monitoring ends
 when checks finish, the budget expires, or it reaches a blocker; it does not
 leave a daemon running. No autonomous EveryInc babysitter is installed.
 
-Worktree setup detects an existing checkout before proposing another. It follows
-configured host/repository paths instead of assuming `.worktrees/`, asks before
-fetch/create/switch operations, and moves the primary session to a newly created
-tree only with available host support. Independent feature work does not reuse
-another task's worktree. Branches and trees remain after merge unless cleanup
-is separately authorized.
+Worktree setup detects an existing checkout before proposing another. A new
+tree goes in the flat `<root>/<repo>-<slug>` layout, where `<root>` is
+`$DOTFILES_WORKTREES_DIR` (default `$HOME/worktrees`, set by `data.worktreesDir`).
+A repository's own documented convention or an existing checkout of the same
+task wins over that default. The skill asks before fetch/create/switch
+operations, and moves the primary session to a newly created tree only with
+available host support. Independent feature work does not reuse another task's
+worktree. Branches and trees remain after merge unless cleanup is separately
+authorized.
 
 The maintenance, worktree, and publishing skills probe `--is-bare-repository`
 and `--is-inside-work-tree` before checkout-only checks. `~/dotfiles` can point
