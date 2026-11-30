@@ -324,6 +324,15 @@ class SkillDeploymentTests(unittest.TestCase):
         self.assertEqual(first.count(search_start), 1)
         search_body = first.split(search_start)[1].split(search_end)[0]
         self.assertIn("`rg`", search_body)
+        workspace_start = "<!-- dotfiles:agent-workspace:start -->"
+        workspace_end = "<!-- dotfiles:agent-workspace:end -->"
+        self.assertEqual(first.count(workspace_start), 1)
+        workspace_body = first.split(workspace_start)[1].split(workspace_end)[0]
+        # The rule names the rendered agent workspace (default ~/agents), not a
+        # placeholder, so agents can write there without resolving anything.
+        for subdir in ("scripts", "tools", "scratch", "tmp"):
+            self.assertIn(f"`{self.destination}/agents/{subdir}", workspace_body)
+        self.assertNotIn("{agents}", workspace_body)
         self.run_chezmoi("apply", "--", str(target))
         self.assertEqual(target.read_text(), first)
         old = first.replace(
@@ -365,6 +374,40 @@ class SkillDeploymentTests(unittest.TestCase):
         self.run_chezmoi("apply", "--", str(target))
         self.assertEqual(target.read_text(), selected)
         target.write_text(selected.replace(memory_body, "\nOld memory rule.\n"))
+        self.run_chezmoi("apply", "--", str(target))
+        self.assertEqual(target.read_text(), selected)
+        self.config.write_text(VALIDATOR.component_config({"opencode"}))
+        self.run_chezmoi("apply", "--", str(target))
+        self.assertEqual(target.read_text(), without)
+
+    def test_soul_block_is_managed_and_continuity_follows_openviking(self) -> None:
+        target = self.destination / ".config/opencode/AGENTS.md"
+        target.parent.mkdir(parents=True)
+        target.write_text("# Local rules\n\nKeep my custom rule.\n")
+        target.chmod(0o600)
+        start = "<!-- dotfiles:soul:start -->"
+        end = "<!-- dotfiles:soul:end -->"
+        self.config.write_text(VALIDATOR.component_config({"opencode"}))
+        self.run_chezmoi("apply", "--", str(target))
+        without = target.read_text()
+        self.assertIn("Keep my custom rule.", without)
+        self.assertEqual(without.count(start), 1)
+        body = without.split(start)[1].split(end)[0]
+        for heading in ("## Soul", "### Vibe", "### Core truths", "### Boundaries",
+                        "### Praise and pushback"):
+            self.assertIn(heading, body)
+        self.assertNotIn("### Continuity", body)
+        self.assertNotIn("OpenViking", body)
+        self.run_chezmoi("apply", "--", str(target))
+        self.assertEqual(target.read_text(), without)
+        self.config.write_text(VALIDATOR.component_config({"opencode", "openviking"}))
+        self.run_chezmoi("apply", "--", str(target))
+        selected = target.read_text()
+        self.assertEqual(selected.count(start), 1)
+        selected_body = selected.split(start)[1].split(end)[0]
+        self.assertIn("### Continuity", selected_body)
+        self.assertIn("OpenViking", selected_body)
+        target.write_text(selected.replace(selected_body, "\nOld soul.\n"))
         self.run_chezmoi("apply", "--", str(target))
         self.assertEqual(target.read_text(), selected)
         self.config.write_text(VALIDATOR.component_config({"opencode"}))

@@ -19,7 +19,11 @@ CLI, server, plugin SDK, and terminal versions when diagnosing compatibility.
   connections, notification bridges, and server routing belong in the overlays.
   The narrow Plan handoff-root permissions (the two fixed roots and
   `<agentsDir>/plans`, rendered from `data.agentsDir`) are portable managed
-  exceptions; any other handoff root still needs a private rule.
+  exceptions; any other handoff root still needs a private rule. So are the
+  agent workspace rules: global external-directory and edit allows for
+  `<agentsDir>/scripts`, `tools`, and `scratch`, and Plan denials for the same
+  folders, because OpenCode appends global rules after Plan's built-in read-only
+  rule. `worktree.directory` is managed the same way, from `data.worktreesDir`.
 - Preserve merge-managed JSONC and unknown user settings. Inspect the renderer
   for the active V2 schema; older OpenCode flags and plugin APIs are not a basis
   for a fix. Do not silently alter account, model, or permission selection.
@@ -37,8 +41,9 @@ CLI, server, plugin SDK, and terminal versions when diagnosing compatibility.
   replaces arrays rather than merging them; do not move the managed `plugins`
   there. Extend `tests/test_merge_opencode_cli.py` with any ownership change.
 - The marked global permissions allow edit tools below `~/.agents/` and
-  `~/.claude/` so OC2 can maintain shared skills and Claude state. Keep that
-  scope deliberate: generic secret suffixes, cloud and SSH paths, and
+  `~/.claude/` so OC2 can maintain shared skills and Claude state, and below the
+  agent workspace's `scripts/`, `tools/`, and `scratch/`. Keep that scope
+  deliberate: generic secret suffixes, cloud and SSH paths, and
   `~/.claude.json` remain denied. Recursive shell deletion remains denied even
   inside these roots.
 - The server plugin merge owns marked registrations, not the whole array.
@@ -48,6 +53,10 @@ CLI, server, plugin SDK, and terminal versions when diagnosing compatibility.
   between competing versions. CLI-only plugin overrides remain separate.
 - Stage and check CLI/plugin runtime compatibility and required imports before
   switching the stable binary or runtime links. Preserve old releases on failure.
+  Retire the pre-npm `releases/` and `plugin-runtime/` trees only in the
+  installer, after a success that migrated nothing; chezmoi runs
+  `.chezmoiremove` before any script, too early for a release a link may still
+  use. Match the old installer's release names, never the whole prefix.
   Chezmoi must not manage runtime node_modules, npm lockfiles, or authentication.
   Resolve OpenTUI and Solid.js against the selected SDK's declared peers through
   `npm-candidate.sh`. Chezmoi-driven npm work, including the wrapper and runtime
@@ -57,7 +66,9 @@ CLI, server, plugin SDK, and terminal versions when diagnosing compatibility.
 - The footer is the `opencode-pillbox-statusline` package. Dotfiles owns its
   `@latest` reference in both config files, the `opencode.jsonc` reference audit, and the
   seeded `cli.json` color options; pill behavior, quota sources, and their
-  tests belong upstream. Review a new release before an explicit plugin update; keep
+  tests belong upstream. OpenCode installs `@latest` releases on its own (startup
+  and every 24 hours), so a published release reaches every host without a
+  dotfiles change; do not document a review gate it does not have. Keep
   Copilot tiers opt-in. Keep color overrides as theme tokens with a fallback,
   not palette hex values; `tests/test_opencode_theme.py` proves the hues.
   Retire a removed managed entry through `RETIRED_PLUGINS` in the `cli.json`
@@ -100,6 +111,14 @@ CLI, server, plugin SDK, and terminal versions when diagnosing compatibility.
   ids bind to any focused textarea, while forms, dialogs, and the autocomplete
   popup hard-code Enter. Recheck the ids and chords against the installed
   OpenCode before changing them.
+- Option word movement and deletion use OpenCode's native `input.word.*` and
+  `input.delete.word.*` defaults. Do not seed them in `cli.json`; the merge test
+  pins that, so a later upstream default still arrives. The macOS Ghostty arm sets
+  `macos-option-as-alt = true` for the letter chords, so either Option key works;
+  Linux needs no setting because Alt already arrives as Alt, and the iTerm2 profiles
+  send Esc+ from both Option keys and set `Treat Option as Alt` for the arrows. If that setting changes,
+  recheck Option+Enter: it relies on Ghostty sending non-printing Option chords
+  as Alt.
 - The attention-tabs CLI plugin (`v2-plugins/attention-tabs`) owns tab order, the
   jump command, the toast and banner, and the optional tmux tint. The persistent
   banner and the elsewhere tint exclude unread completion; those tabs still rank and

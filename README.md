@@ -64,9 +64,9 @@ The bootstrap:
 
 1. Installs chezmoi and clones the source into
    `~/.local/share/chezmoi/`.
-1. Opens the component, sub-feature, palette, and install-mode pickers. With AI
-   tools selected, a `directories` checkbox on the AI page opens one editor for
-   where worktrees and agent notes live.
+1. Opens the component, sub-feature, palette, and install-mode pickers. A
+   `worktrees` checkbox on the Git page and a `workspace` checkbox on the AI page
+   each open one editor for where worktrees and the agent workspace live.
 1. Shows the deduplicated package plan before anything mutates a package
    manager.
 1. Backs up managed files and nearby local state under
@@ -148,8 +148,8 @@ adopting this entire workstation's personality:
   dependency-aware sub-agent runs with a live graph and step conversations in a side panel.
 
 Both are published on npm. Dotfiles follows each package's `latest` tag rather
-than pinning a version; OpenCode checks for new versions, but installs them only
-when you run a plugin update.
+than pinning a version. OpenCode checks for new versions on startup and every 24
+hours, then installs and reloads them on its own.
 Follow their READMEs for standalone installation or local development from a checkout.
 
 <!--
