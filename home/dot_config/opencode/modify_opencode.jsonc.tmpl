@@ -515,6 +515,25 @@ SEED_PERMISSIONS = """\
     { "action": "shell", "resource": "terraform plan *", "effect": "ask" },
     { "action": "shell", "resource": "terraform apply *", "effect": "ask" },
     { "action": "shell", "resource": "terraform destroy *", "effect": "ask" },
+    // tf is tenv's version-selecting proxy and tofu is OpenTofu; both take the
+    // same subcommands.
+    { "action": "shell", "resource": "tf plan *", "effect": "ask" },
+    { "action": "shell", "resource": "tf apply *", "effect": "ask" },
+    { "action": "shell", "resource": "tf destroy *", "effect": "ask" },
+    { "action": "shell", "resource": "tofu plan *", "effect": "ask" },
+    { "action": "shell", "resource": "tofu apply *", "effect": "ask" },
+    { "action": "shell", "resource": "tofu destroy *", "effect": "ask" },
+    // Terragrunt reaches the same commands through its shortcuts, the deprecated
+    // run-all, and run with or without --all and a -- separator.
+    { "action": "shell", "resource": "terragrunt plan *", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt apply *", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt destroy *", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt run-all plan *", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt run-all apply *", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt run-all destroy *", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt run *plan*", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt run *apply*", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt run *destroy*", "effect": "ask" },
     { "action": "shell", "resource": "rg *--pre*", "effect": "ask" },
     { "action": "shell", "resource": "rg *--hostname-bin*", "effect": "ask" },
     { "action": "shell", "resource": "rm -r *", "effect": "deny" },

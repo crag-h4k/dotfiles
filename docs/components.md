@@ -303,7 +303,10 @@ fetch and a plain merge with the message `chore: merge <base> into <branch>`
 need no question, and a push of the result still does.
 Credential files and recursive removal commands remain denied.
 Terraform validation and linters are allowed, while `plan`, `apply`, and
-`destroy` ask; the managed instructions add a `question` decision before
+`destroy` ask, and so do the same runs through `tf`, `tofu`, and `terragrunt`
+(its shortcuts, `run-all`, and `run` with or without `--all`). The explicit asks
+sit after the allows, so a broad local `terraform *` allow added there does not
+silence them. The managed instructions add a `question` decision before
 `apply` or `destroy`, because Auto approves plain asks. Terraform state files
 and the Terraform CLI credentials file are denied, `.tfvars` reads ask, and
 `.env.example`, `.env.sample`, and `.env.template` files are readable. `rg` is

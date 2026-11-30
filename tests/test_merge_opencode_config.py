@@ -1268,6 +1268,52 @@ def test_terraform_runs_ask_and_state_and_credentials_stay_denied(script):
     assert permission_effect(rules, "edit", "infra/main.tf") == "ask"
 
 
+def test_terraform_wrapper_runs_ask_even_after_a_broad_local_allow(script):
+    out, _ = merge(script, "")
+    rules = parse(out)["permissions"]
+    # A local broad allow added with the other allows must not silence the
+    # explicit run asks that follow it.
+    broad = [
+        {"action": "shell", "resource": "%s *" % tool, "effect": "allow"}
+        for tool in ("terraform", "tf", "tofu", "terragrunt")
+    ]
+    rules = rules[:1] + broad + rules[1:]
+
+    for command in (
+        "terraform validate",
+        "tf validate",
+        "tofu fmt -check -recursive",
+        "tf fmt -recursive",
+        "terragrunt hcl fmt --check",
+        "terragrunt hcl validate",
+        "terragrunt run -- validate",
+        "terragrunt find --dag",
+    ):
+        assert permission_effect(rules, "shell", command) == "allow", command
+    for command in (
+        "terraform plan -out=tfplan",
+        "terraform apply -auto-approve",
+        "tf plan",
+        "tf apply -auto-approve",
+        "tf destroy -target=aws_instance.example",
+        "tofu plan -out=tfplan",
+        "tofu apply",
+        "tofu destroy",
+        "terragrunt plan",
+        "terragrunt apply --non-interactive",
+        "terragrunt destroy",
+        "terragrunt run-all plan",
+        "terragrunt run-all apply --non-interactive",
+        "terragrunt run-all destroy",
+        "terragrunt run plan",
+        "terragrunt run --all plan",
+        "terragrunt run -- apply -auto-approve",
+        "terragrunt run --all apply --non-interactive",
+        "terragrunt run --all -- destroy",
+    ):
+        assert permission_effect(rules, "shell", command) == "ask", command
+
+
 def test_rm_denials_are_word_anchored_so_terraform_flags_are_not_denied(script):
     out, _ = merge(script, "")
     rules = parse(out)["permissions"]
