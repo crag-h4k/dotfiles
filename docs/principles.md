@@ -110,7 +110,9 @@ Neovim, Git, and OpenCode each have one optional override that loads after the
 managed base (see [Local overrides](operation.md#local-overrides)), and saved
 chezmoi data such as `palette` and `worktreesDir` wins over defaults on
 re-init. That keeps `chezmoi update` working on an adopted host. A tool that
-gains managed config should get the same kind of hatch.
+gains managed config should get the same kind of hatch. The known exception is
+the version of a managed OpenCode plugin: the merge owns that reference, so
+pinning Pillbox or Sidequest to one release takes a source change.
 
 ### Merge files that applications also write
 
@@ -189,10 +191,17 @@ result still asks.
 Third-party skill files steer agents, so they are pinned to exact commit URLs
 and per-file SHA-256 checksums. Release downloads are checksum-verified, and
 prek hooks and the palette submodule are pinned by revision. Floating packages,
-such as npm CLIs, plugin checkouts, and the maintainer's own OpenCode plugins
-on `@latest`, move only through an explicit update. Gitleaks runs as a prek
-hook, and authored agent guidance passes the public-text scan in
-`scripts/validate-agent-skills.py`.
+such as npm CLIs and plugin checkouts, move only through an explicit update.
+Gitleaks runs as a prek hook, and authored agent guidance passes the
+public-text scan in `scripts/validate-agent-skills.py`.
+
+Pillbox and Sidequest are the deliberate exception. They are the maintainer's
+own OpenCode plugins and follow `@latest`, and OpenCode 2.4.0 installs and
+reloads a newer release on its own, at startup and every 24 hours. A published
+release reaches every host without a dotfiles change or review; that is
+accepted because the maintainer publishes both. A release that fails to load
+leaves the previous one running. Holding either at one version takes a source
+change to the managed reference.
 
 ## Judging a change
 

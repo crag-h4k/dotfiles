@@ -675,7 +675,8 @@ tree-sitter CLI instead of advancing it. Prek revisions and the palette
 submodule commit change only through repository updates. Initializing that
 exact palette submodule commit happens only after package approval. The
 OpenCode footer and Sidequest plugins follow npm `latest` instead; OpenCode
-installs a newer release only on `opencode2 plugin update`.
+installs and reloads a newer release on its own, at startup and every 24 hours
+(see [OpenCode server plugins](operation.md#opencode-server-plugins)).
 
 The plan appears on first init or when the `package mode` setup action is
 selected. A normal later init reuses the saved mode.
