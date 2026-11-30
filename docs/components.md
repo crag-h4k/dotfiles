@@ -302,6 +302,19 @@ Syncing a feature branch with its base is the one pre-approved exception: a
 fetch and a plain merge with the message `chore: merge <base> into <branch>`
 need no question, and a push of the result still does.
 Credential files and recursive removal commands remain denied.
+Terraform validation and linters are allowed, while `plan`, `apply`, and
+`destroy` ask, and so do the same runs through `tf`, `tofu`, and `terragrunt`
+(its shortcuts, `run-all`, and `run` with or without `--all`). The explicit asks
+sit after the allows, so a broad local `terraform *` allow added there does not
+silence them. The managed instructions add a `question` decision before
+`apply` or `destroy`, because Auto approves plain asks. Terraform state files
+and the Terraform CLI credentials file are denied, `.tfvars` reads ask, and
+`.env.example`, `.env.sample`, and `.env.template` files are readable. `rg` is
+allowed except for its command-running `--pre` and `--hostname-bin` flags. The
+recursive removal denials match `rm` as a whole word, so flags such as
+`terraform fmt -recursive` are not blocked. The policy is seeded only into a
+config that has no `permissions` array; an existing array keeps its own rules,
+so copy later seed changes into it by hand.
 
 The global instructions also carry a short soul block: how the agent should
 sound and what it holds to, such as answers that lead with the point, a working

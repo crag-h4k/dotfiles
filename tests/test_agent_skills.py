@@ -319,6 +319,7 @@ class SkillDeploymentTests(unittest.TestCase):
         self.assertIn("chore: merge <base> into <branch>", first)
         self.assertIn("at least two candidate commit messages", first)
         self.assertIn("Release Please Conventional Commit", first)
+        self.assertIn("Before `terraform apply` or `terraform destroy`", first)
         search_start = "<!-- dotfiles:shell-search:start -->"
         search_end = "<!-- dotfiles:shell-search:end -->"
         self.assertEqual(first.count(search_start), 1)
@@ -344,7 +345,11 @@ class SkillDeploymentTests(unittest.TestCase):
             "a push still needs approval.\n"
             "Before a commit, present at least two candidate commit messages that follow\n"
             "this repo's Release Please Conventional Commit conventions, then ask me to\n"
-            "choose one with `question`. Permission prompts do not replace this decision.\n",
+            "choose one with `question`. Permission prompts do not replace this decision.\n"
+            "Before `terraform apply` or `terraform destroy` (or a `tf`, `tofu`, or\n"
+            "`terragrunt` equivalent), use `question` to get my explicit authorization,\n"
+            "showing the directory, backend or workspace, and command. Approval covers that\n"
+            "run only. Permission prompts and Auto approvals do not replace this decision.\n",
             "",
         )
         target.write_text(old.replace(search_body, "\nOutdated search rule.\n"))

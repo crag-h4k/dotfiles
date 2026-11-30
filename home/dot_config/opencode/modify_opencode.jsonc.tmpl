@@ -377,6 +377,9 @@ SEED_PERMISSIONS = """\
     { "action": "shell", "resource": "which *", "effect": "allow" },
     { "action": "shell", "resource": "uname *", "effect": "allow" },
     { "action": "shell", "resource": "sw_vers *", "effect": "allow" },
+    // ripgrep is the shell search tool. Its --pre and --hostname-bin flags run
+    // commands, so those forms ask again in the mutation block below.
+    { "action": "shell", "resource": "rg *", "effect": "allow" },
     { "action": "shell", "resource": "git status *", "effect": "allow" },
     { "action": "shell", "resource": "git diff *", "effect": "allow" },
     { "action": "shell", "resource": "git log *", "effect": "allow" },
@@ -506,6 +509,33 @@ SEED_PERMISSIONS = """\
     { "action": "shell", "resource": "*git * restore *", "effect": "ask" },
     { "action": "shell", "resource": "git * --output=*", "effect": "ask" },
     { "action": "shell", "resource": "git * --output *", "effect": "ask" },
+    // Terraform runs that reach state or infrastructure ask explicitly, so a
+    // later broad terraform allow cannot silence them. Read-only validation and
+    // linters are allowed above.
+    { "action": "shell", "resource": "terraform plan *", "effect": "ask" },
+    { "action": "shell", "resource": "terraform apply *", "effect": "ask" },
+    { "action": "shell", "resource": "terraform destroy *", "effect": "ask" },
+    // tf is tenv's version-selecting proxy and tofu is OpenTofu; both take the
+    // same subcommands.
+    { "action": "shell", "resource": "tf plan *", "effect": "ask" },
+    { "action": "shell", "resource": "tf apply *", "effect": "ask" },
+    { "action": "shell", "resource": "tf destroy *", "effect": "ask" },
+    { "action": "shell", "resource": "tofu plan *", "effect": "ask" },
+    { "action": "shell", "resource": "tofu apply *", "effect": "ask" },
+    { "action": "shell", "resource": "tofu destroy *", "effect": "ask" },
+    // Terragrunt reaches the same commands through its shortcuts, the deprecated
+    // run-all, and run with or without --all and a -- separator.
+    { "action": "shell", "resource": "terragrunt plan *", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt apply *", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt destroy *", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt run-all plan *", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt run-all apply *", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt run-all destroy *", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt run *plan*", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt run *apply*", "effect": "ask" },
+    { "action": "shell", "resource": "terragrunt run *destroy*", "effect": "ask" },
+    { "action": "shell", "resource": "rg *--pre*", "effect": "ask" },
+    { "action": "shell", "resource": "rg *--hostname-bin*", "effect": "ask" },
     { "action": "shell", "resource": "rm -r *", "effect": "deny" },
     { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
     { "action": "shell", "resource": "rm -fr *", "effect": "deny" },
@@ -519,13 +549,33 @@ SEED_PERMISSIONS = """\
     { "action": "shell", "resource": "*rm -fR *", "effect": "deny" },
     { "action": "shell", "resource": "*rm -r*", "effect": "deny" },
     { "action": "shell", "resource": "*rm -R*", "effect": "deny" },
-    { "action": "shell", "resource": "*rm * -r*", "effect": "deny" },
-    { "action": "shell", "resource": "*rm * -R*", "effect": "deny" },
+    // Word-anchored: a bare *rm * -r* also matched commands that end in "rm",
+    // such as terraform, and hard-denied terraform fmt -recursive.
+    { "action": "shell", "resource": "rm * -r*", "effect": "deny" },
+    { "action": "shell", "resource": "* rm * -r*", "effect": "deny" },
+    { "action": "shell", "resource": "*/rm * -r*", "effect": "deny" },
+    { "action": "shell", "resource": "rm * -R*", "effect": "deny" },
+    { "action": "shell", "resource": "* rm * -R*", "effect": "deny" },
+    { "action": "shell", "resource": "*/rm * -R*", "effect": "deny" },
     { "action": "shell", "resource": "*rm --recursive*", "effect": "deny" },
-    { "action": "shell", "resource": "*rm * --recursive*", "effect": "deny" },
+    { "action": "shell", "resource": "rm * --recursive*", "effect": "deny" },
+    { "action": "shell", "resource": "* rm * --recursive*", "effect": "deny" },
+    { "action": "shell", "resource": "*/rm * --recursive*", "effect": "deny" },
 
     { "action": "read", "resource": "*.env", "effect": "deny" },
     { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    // Example env files are templates, and V2's own base policy allows them. Keep
+    // these ahead of the directory denials so a path rule below still wins.
+    { "action": "read", "resource": "*.env.example", "effect": "allow" },
+    { "action": "read", "resource": "*.env.sample", "effect": "allow" },
+    { "action": "read", "resource": "*.env.template", "effect": "allow" },
+    // Terraform variable files are often committed and non-secret, so ask
+    // instead of denying. State and the Terraform CLI credentials file can hold
+    // secrets in plaintext and are denied.
+    { "action": "read", "resource": "*.tfvars", "effect": "ask" },
+    { "action": "read", "resource": "*.tfvars.json", "effect": "ask" },
+    { "action": "read", "resource": "*.tfstate", "effect": "deny" },
+    { "action": "read", "resource": "*.tfstate.*", "effect": "deny" },
     { "action": "read", "resource": "*.pem", "effect": "deny" },
     { "action": "read", "resource": "*.key", "effect": "deny" },
     { "action": "read", "resource": "*id_rsa*", "effect": "deny" },
@@ -541,10 +591,13 @@ SEED_PERMISSIONS = """\
     { "action": "read", "resource": "~/.pypirc", "effect": "deny" },
     { "action": "read", "resource": "~/.docker/config.json", "effect": "deny" },
     { "action": "read", "resource": "~/.claude.json", "effect": "deny" },
+    { "action": "read", "resource": "~/.terraform.d/credentials.tfrc.json", "effect": "deny" },
     { "action": "edit", "resource": "*.env", "effect": "deny" },
     { "action": "edit", "resource": "*.env.*", "effect": "deny" },
     { "action": "edit", "resource": "*.pem", "effect": "deny" },
     { "action": "edit", "resource": "*.key", "effect": "deny" },
+    { "action": "edit", "resource": "*.tfstate", "effect": "deny" },
+    { "action": "edit", "resource": "*.tfstate.*", "effect": "deny" },
     { "action": "edit", "resource": "~/.ssh/*", "effect": "deny" },
     { "action": "edit", "resource": "~/.aws/*", "effect": "deny" },
     { "action": "edit", "resource": "~/.azure/*", "effect": "deny" },
@@ -556,6 +609,7 @@ SEED_PERMISSIONS = """\
     { "action": "edit", "resource": "~/.pypirc", "effect": "deny" },
     { "action": "edit", "resource": "~/.docker/config.json", "effect": "deny" },
     { "action": "edit", "resource": "~/.claude.json", "effect": "deny" },
+    { "action": "edit", "resource": "~/.terraform.d/credentials.tfrc.json", "effect": "deny" },
     { "action": "external_directory", "resource": "~/.ssh/*", "effect": "deny" },
     { "action": "external_directory", "resource": "~/.aws/*", "effect": "deny" },
     { "action": "external_directory", "resource": "~/.azure/*", "effect": "deny" },

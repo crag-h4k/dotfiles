@@ -1227,6 +1227,157 @@ def test_native_seed_has_narrow_allows_and_final_denials(script):
     assert "npm install *" not in resources
 
 
+def test_terraform_runs_ask_and_state_and_credentials_stay_denied(script):
+    out, _ = merge(script, "")
+    rules = parse(out)["permissions"]
+
+    for command in (
+        "terraform validate",
+        "terraform validate -json",
+        "terraform fmt -check -recursive",
+        "tflint --recursive",
+        "tfsec .",
+        "checkov -d .",
+    ):
+        assert permission_effect(rules, "shell", command) == "allow", command
+    for command in (
+        "terraform plan",
+        "terraform plan -out=tfplan",
+        "terraform apply",
+        "terraform apply -auto-approve",
+        "terraform destroy",
+        "terraform destroy -target=aws_instance.example",
+    ):
+        assert permission_effect(rules, "shell", command) == "ask", command
+    for resource in ("terraform plan *", "terraform apply *", "terraform destroy *"):
+        assert ("shell", resource, "ask") in [
+            (r["action"], r["resource"], r["effect"]) for r in rules
+        ]
+
+    for path in (
+        "infra/terraform.tfstate",
+        "infra/terraform.tfstate.backup",
+        "infra/.terraform/terraform.tfstate",
+        "~/.terraform.d/credentials.tfrc.json",
+    ):
+        assert permission_effect(rules, "read", path) == "deny", path
+        assert permission_effect(rules, "edit", path) == "deny", path
+    for path in ("infra/prod.tfvars", "infra/prod.auto.tfvars", "infra/prod.tfvars.json"):
+        assert permission_effect(rules, "read", path) == "ask", path
+    assert permission_effect(rules, "read", "infra/main.tf") == "allow"
+    assert permission_effect(rules, "edit", "infra/main.tf") == "ask"
+
+
+def test_terraform_wrapper_runs_ask_even_after_a_broad_local_allow(script):
+    out, _ = merge(script, "")
+    rules = parse(out)["permissions"]
+    # A local broad allow added with the other allows must not silence the
+    # explicit run asks that follow it.
+    broad = [
+        {"action": "shell", "resource": "%s *" % tool, "effect": "allow"}
+        for tool in ("terraform", "tf", "tofu", "terragrunt")
+    ]
+    rules = rules[:1] + broad + rules[1:]
+
+    for command in (
+        "terraform validate",
+        "tf validate",
+        "tofu fmt -check -recursive",
+        "tf fmt -recursive",
+        "terragrunt hcl fmt --check",
+        "terragrunt hcl validate",
+        "terragrunt run -- validate",
+        "terragrunt find --dag",
+    ):
+        assert permission_effect(rules, "shell", command) == "allow", command
+    for command in (
+        "terraform plan -out=tfplan",
+        "terraform apply -auto-approve",
+        "tf plan",
+        "tf apply -auto-approve",
+        "tf destroy -target=aws_instance.example",
+        "tofu plan -out=tfplan",
+        "tofu apply",
+        "tofu destroy",
+        "terragrunt plan",
+        "terragrunt apply --non-interactive",
+        "terragrunt destroy",
+        "terragrunt run-all plan",
+        "terragrunt run-all apply --non-interactive",
+        "terragrunt run-all destroy",
+        "terragrunt run plan",
+        "terragrunt run --all plan",
+        "terragrunt run -- apply -auto-approve",
+        "terragrunt run --all apply --non-interactive",
+        "terragrunt run --all -- destroy",
+    ):
+        assert permission_effect(rules, "shell", command) == "ask", command
+
+
+def test_rm_denials_are_word_anchored_so_terraform_flags_are_not_denied(script):
+    out, _ = merge(script, "")
+    rules = parse(out)["permissions"]
+
+    for command in (
+        "rm -f -r target",
+        "rm target -r",
+        "rm target -R",
+        "rm target --recursive",
+        "rm --force --recursive target",
+        "command rm -f -R target",
+        "sudo rm target -r",
+        "/bin/rm target -r",
+        "/bin/rm target --recursive",
+        "cd build && rm -f -r target",
+    ):
+        assert permission_effect(rules, "shell", command) == "deny", command
+
+    # Commands that merely end in "rm" and carry a later -r flag are not rm.
+    assert permission_effect(rules, "shell", "terraform fmt -check -recursive") == "allow"
+    for command in (
+        "terraform fmt -recursive",
+        "terraform init -reconfigure",
+        "terraform plan -refresh=false",
+        "terraform plan -replace=aws_instance.example",
+        "terraform apply -replace=aws_instance.example",
+        "perform build -r",
+    ):
+        assert permission_effect(rules, "shell", command) == "ask", command
+
+
+def test_env_example_files_are_readable_but_secrets_stay_denied(script):
+    out, _ = merge(script, "")
+    rules = parse(out)["permissions"]
+
+    for path in (".env.example", "app/.env.sample", "svc/.env.template"):
+        assert permission_effect(rules, "read", path) == "allow", path
+    for path in (".env", "app/.env.local", "svc/.env.production"):
+        assert permission_effect(rules, "read", path) == "deny", path
+    # Directory denials come later in the list, so an example name cannot carve
+    # a hole through them.
+    assert permission_effect(rules, "read", "~/.ssh/prod.env.example") == "deny"
+    assert permission_effect(rules, "read", "~/.aws/prod.tfvars") == "deny"
+    # Editing an example file stays denied; only reading is carved out.
+    assert permission_effect(rules, "edit", ".env.example") == "deny"
+
+
+def test_rg_is_allowed_but_command_running_flags_ask(script):
+    out, _ = merge(script, "")
+    rules = parse(out)["permissions"]
+
+    for command in ("rg needle", "rg -n needle src", "rg --files", "rg --files-with-matches needle"):
+        assert permission_effect(rules, "shell", command) == "allow", command
+    for command in (
+        "rg --pre ./filter needle",
+        "rg --pre=./filter needle",
+        "rg needle --pre ./filter",
+        "rg needle --hostname-bin ./host",
+        "rg --hostname-bin=./host needle",
+    ):
+        assert permission_effect(rules, "shell", command) == "ask", command
+    assert permission_effect(rules, "shell", "grep needle file") == "ask"
+
+
 def test_read_only_tools_do_not_remove_mutation_prompts(script):
     out, _ = merge(script, "")
     rules = parse(out)["permissions"]
