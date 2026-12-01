@@ -1,0 +1,10 @@
+{{ $p := get .palettes (dig "palette" "dracula" .) -}}
+---
+description: Run tools without ordinary permission prompts or denials
+mode: primary
+color: {{ $p.colors.orange | quote }}
+permissions:
+  - action: "*"
+    resource: "*"
+    effect: allow
+---

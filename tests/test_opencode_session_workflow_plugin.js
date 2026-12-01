@@ -24,7 +24,7 @@ function loadPlugin(ts, sourcePath, workflow, notifications = []) {
   return module.exports.default
 }
 
-async function verifyAutoAgentName(ts, sourcePath) {
+async function verifyWorkflowAgents(ts, sourcePath) {
   const compiled = ts.transpileModule(fs.readFileSync(sourcePath, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
@@ -40,14 +40,21 @@ async function verifyAutoAgentName(ts, sourcePath) {
       throw new Error(`unexpected import: ${id}`)
     },
   })
-  const auto = { name: "auto" }
-  await module.exports.default.setup({ agent: {
-    transform: async (callback) => callback({ update: (id, change) => {
-      assert.equal(id, "auto")
-      change(auto)
-    } }),
-  } })
-  assert.equal(auto.name, "Auto")
+  const agents = { auto: {}, yolo: {} }
+  let onContext
+  await module.exports.default.setup({
+    agent: { transform: (callback) => callback({ update: (id, change) => change(agents[id]) }) },
+    session: { hook: (name, callback) => { assert.equal(name, "context"); onContext = callback } },
+  })
+  assert.equal(agents.auto.name, "Auto")
+  assert.equal(agents.yolo.name, "YOLO")
+  for (const agent of ["build", "plan", "auto", "yolo", "build"]) {
+    const system = [{ type: "text", text: "Provider instructions" }]
+    onContext({ agent, system })
+    assert.equal(system[0].text, "Provider instructions")
+    assert.equal(system.length, agent === "yolo" ? 2 : 1)
+    if (agent === "yolo") assert.match(system[1].text, /active primary agent.*YOLO/)
+  }
 }
 
 async function verifySessionWorkflowPlugin(ts, sourcePath, workflow) {
@@ -111,6 +118,9 @@ async function verifySessionWorkflowPlugin(ts, sourcePath, workflow) {
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(replies.length, 1)
   sessions.get("recent").agent = "auto"
+  await run("dotfiles.mode.cycle")
+  assert.equal(sessions.get("recent").agent, "yolo")
+  assert.equal(sessions.get("unread").agent, "build")
   await run("dotfiles.mode.cycle")
   assert.equal(sessions.get("recent").agent, "build")
   handlers["permission.asked"]({ data: { sessionID: "recent", id: "manual", action: "edit" } })
@@ -187,4 +197,4 @@ async function verifySessionWorkflowPlugin(ts, sourcePath, workflow) {
   assert.equal(notifications.length, 2, "plugin disposal cancels delayed failure alerts")
 }
 
-module.exports = { verifyAutoAgentName, verifySessionWorkflowPlugin }
+module.exports = { verifyWorkflowAgents, verifySessionWorkflowPlugin }

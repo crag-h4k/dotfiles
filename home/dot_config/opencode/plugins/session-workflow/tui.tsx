@@ -17,7 +17,8 @@ export default Plugin.define({
       const agent = nextMode(session.agent ?? "build")
       await context.client.session.switchAgent({ sessionID: id, agent })
       context.data.session.invalidate(id)
-      context.ui.toast.show({ message: agent === "auto" ? "Auto" : agent === "plan" ? "Plan" : "Build" })
+      const labels = { build: "Build", plan: "Plan", auto: "Auto", yolo: "YOLO" }
+      context.ui.toast.show({ message: labels[agent] })
     }
 
     const stopPermission = context.data.on("permission.asked", (event) => {
@@ -69,7 +70,7 @@ export default Plugin.define({
           commands: [
             {
               id: "dotfiles.mode.cycle",
-              title: "Cycle Build / Plan / Auto",
+              title: "Cycle Build / Plan / Auto / YOLO",
               bind: "shift+tab",
               run: () => context.ui.router.current().type === "session" ? cycle() : false,
             },

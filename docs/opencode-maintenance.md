@@ -89,11 +89,15 @@ CLI, server, plugin SDK, and terminal versions when diagnosing compatibility.
   routers are prompt-only, treat arguments as task data, and grant no additional
   tool permissions.
 - The terminal session-workflow plugin switches the current session among
-  Build, Plan, and Auto. It does not reorder native tabs. Auto is a primary
+  Build, Plan, Auto, and YOLO. It does not reorder native tabs. Auto is a primary
   agent; the terminal plugin replies once to its permission asks while
   connected, never to question forms. Configured denials create no request.
   That handler also owns Auto approval-failure notifications. Do not infer a
   failed approval from a timer in a second event subscriber.
+  YOLO's wildcard allow belongs on the primary agent itself, never in shared
+  or session permissions. The server context hook identifies YOLO to the model
+  only on its own turns, so the Git/Terraform confirmation exception follows
+  the selected agent without replacing the provider's base prompt.
   Keep the native agent picker available if the plugin fails to load.
   Before the first prompt creates a session, Shift+Tab falls through to the
   native home-screen agent cycle. Do not create or query a session merely to

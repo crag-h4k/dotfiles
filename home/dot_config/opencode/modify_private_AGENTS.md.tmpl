@@ -8,6 +8,11 @@ QUESTION_END = "<!-- dotfiles:question-tool:end -->"
 QUESTION = """\
 When asking me how to proceed or how to evaluate options, use OpenCode's
 `question` tool to present the choices instead of asking only in plain chat.
+Only when the active primary agent is YOLO, skip the Git and Terraform
+confirmation steps below, including those in dotfiles Git skills. Choose a
+repo-conforming commit message yourself when a commit is in scope. Switching
+modes does not expand the task or answer questions about what I want.
+In every other mode:
 Before any mutating Git operation (including add, commit, push, rm, reset,
 clean, checkout, restore, and worktree changes), use `question` to get my
 explicit authorization for that operation. Read-only Git operations are fine.

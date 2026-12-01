@@ -290,7 +290,7 @@ local agent configuration selects another one. Repository work does not
 authorize a live apply or reload. The public-text validator scans its managed
 definition; local prompts and memory remain outside source.
 
-The seeded policy allows native reads, searches, questions, skills, subagents,
+Outside YOLO mode, the seeded policy allows native reads, searches, questions, skills, subagents,
 Code Mode, external document access, read-only MCP methods, browser inspection,
 and common shell-based file inspection without prompting. Mutating MCP calls,
 browser interaction, edits, arbitrary shell commands, and publishing still ask.
@@ -341,9 +341,9 @@ whether the tabs are a top bar or a side column: `<leader>h`, `<leader>k`,
 `<leader>left` and `<leader>up` go to the previous tab, and `<leader>l`,
 `<leader>j`, `<leader>right` and `<leader>down` go to the next. The arrows and
 `<leader>t` give up OpenCode's pane-focus and terminal defaults for this, so
-dotfiles releases those bindings. The
-session-workflow CLI plugin uses Shift+Tab to cycle Build → Plan → Auto → Build
-for the current session. Before a session exists, the plugin yields Shift+Tab
+dotfiles releases those bindings. The session-workflow CLI plugin uses Shift+Tab
+to cycle Build → Plan → Auto → YOLO → Build for the current session. Before a
+session exists, the plugin yields Shift+Tab
 to OpenCode's native agent cycle, whose `agent.cycle` binding is seeded to
 `shift+tab`, so the first prompt need not start in Build. Custom or disabled
 native bindings survive apply.
@@ -354,6 +354,14 @@ never to configured denials or question forms. The explicit `question` decision
 before Git writes remains required. Auto is stored as the session's agent,
 but its permission handler needs an attached terminal client. Do not launch
 that client with the global `--auto` flag when using the per-session cycle.
+
+YOLO uses the active palette's orange for a single amber mode accent.
+Its server-side `allow` rule overrides
+ordinary global permission asks and denies, even without an attached terminal.
+It skips the dotfiles confirmation questions for Git writes, commit messages,
+and Terraform apply/destroy. You still answer questions about the task.
+Hard policies and host permissions still apply. Switching back to Build
+restores Build's rules; other sessions and subagents keep their own modes.
 
 `<leader>t` opens the built-in session list. Native session tabs keep OpenCode's
 default ordering; automatic priority sorting is being developed separately.

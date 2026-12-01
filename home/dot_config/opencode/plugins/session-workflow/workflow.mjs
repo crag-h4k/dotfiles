@@ -1,6 +1,7 @@
 export function nextMode(agent) {
   if (agent === "build") return "plan"
   if (agent === "plan") return "auto"
+  if (agent === "auto") return "yolo"
   return "build"
 }
 
