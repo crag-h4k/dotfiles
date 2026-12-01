@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/crag-h4k/dotfiles/compare/v1.7.1...v1.8.0) (2026-11-30)
+
+
+### Features
+
+* **opencode:** gate terraform runs and harden seeded permissions ([#166](https://github.com/crag-h4k/dotfiles/issues/166)) ([18c5032](https://github.com/crag-h4k/dotfiles/commit/18c5032faab6dec5fe2b03823a9edd232d1da19c))
+
 ## [1.7.1](https://github.com/crag-h4k/dotfiles/compare/v1.7.0...v1.7.1) (2026-11-26)
 
 
