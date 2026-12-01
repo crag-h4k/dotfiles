@@ -45,6 +45,13 @@ for palette in $(yq '.paletteOrder[]' "$SOURCE_DIR/.chezmoidata/palettes.yaml");
     grep -q '^mode: primary$' "$TMP_DIR/opencode-auto-agent.md"
     grep -Fq "color: \"$red\"" "$TMP_DIR/opencode-auto-agent.md"
 
+    orange=$(PALETTE="$palette" yq -r '.palettes[strenv(PALETTE)].colors.orange' "$SOURCE_DIR/.chezmoidata/palettes.yaml")
+    render dot_config/opencode/agents/yolo.md.tmpl > "$TMP_DIR/opencode-yolo-agent.md"
+    yq --front-matter=extract -p yaml -o json '.' "$TMP_DIR/opencode-yolo-agent.md" | jq -e --arg orange "$orange" '
+      .mode == "primary" and .color == $orange and
+      (.permissions == [{"action": "*", "resource": "*", "effect": "allow"}])
+    ' >/dev/null
+
     # The footer comes from opencode-pillbox-statusline and inherits gud-lucent,
     # so cli.json carries theme tokens rather than palette values.
     render dot_config/opencode/modify_private_cli.json.tmpl > "$TMP_DIR/opencode-cli-merge.py"

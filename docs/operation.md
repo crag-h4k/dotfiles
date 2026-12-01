@@ -502,8 +502,8 @@ settings in these files, and `chezmoi update` keeps working:
 
 With `ai > opencode` selected, chezmoi also merges portable preferences into
 `~/.config/opencode/AGENTS.md`: use the `question` tool for decisions and Git
-write approvals, use `rg` instead of `grep` for shell searches, including
-SSH commands and pipeline filters, and keep scripts, tools, and scratch work in
+write approvals (except in YOLO mode), use `rg` instead of `grep` for shell
+searches, including SSH commands and pipeline filters, and keep scripts, tools, and scratch work in
 the [agent workspace](#agent-workspace) instead of a temp directory. Dedicated
 search tools remain preferred.
 Selecting OpenViking adds find-before-local-loaders guidance; see
@@ -713,7 +713,7 @@ option.
 
 `keybinds.agent.cycle` is seeded to `shift+tab` for the opening prompt. The
 session-workflow plugin yields to that native binding before a session exists,
-then handles Build → Plan → Auto cycling inside a session. An explicit custom
+then cycles Build → Plan → Auto → YOLO → Build inside a session. An explicit custom
 or disabled native binding survives apply, including one in `cli.override.json`.
 
 Seeding is per key. A default added to the repository later reaches existing

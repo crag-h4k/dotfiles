@@ -254,6 +254,7 @@ class SkillDeploymentTests(unittest.TestCase):
                     self.assertEqual(target in managed, bool(features), target)
                 for target in (
                     ".config/opencode/agents/auto.md",
+                    ".config/opencode/agents/yolo.md",
                     ".config/opencode/agents/ricer.md",
                     ".config/opencode/plugins/session-workflow/index.ts",
                     ".config/opencode/plugins/session-workflow/tui.tsx",
@@ -316,6 +317,7 @@ class SkillDeploymentTests(unittest.TestCase):
         self.assertIn("Keep my custom rule.", first)
         self.assertIn("`question` tool", first)
         self.assertIn("Before any mutating Git operation", first)
+        self.assertIn("Only when the active primary agent is YOLO", first)
         self.assertIn("chore: merge <base> into <branch>", first)
         self.assertIn("at least two candidate commit messages", first)
         self.assertIn("Release Please Conventional Commit", first)
