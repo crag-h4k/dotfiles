@@ -38,6 +38,9 @@ Use the actual tool environment and preserve another agent's work.
   `references/readonly_workflows.md`.
 - For diagnosis or review, report findings. Edit only when the request authorizes
   a fix.
+- For an upstream release, an upgrade audit, or "will X break my setup", load the
+  `dotfiles-compat` skill and follow it. It owns the lookups, checks, and
+  verification order; this skill still owns the checkout, worktree, and gate.
 - For an explicit `refresh-guidance` request, read `references/decisions.md`
   (source: `references/readonly_decisions.md`). Review available user corrections,
   plans, commits, and current behavior. Update only affected rules/references.

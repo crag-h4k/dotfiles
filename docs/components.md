@@ -146,8 +146,9 @@ also requires explicit private proxy setup; see [Caveman](caveman.md).
 
 ### Shared agent skills
 
-Selecting any `ai` sub-feature also installs `chezmoi-dotfiles`, `handoff`,
-`unslop-code`, `unslop-text`, `unslop-ui`, and the explicit-only `humanizer`.
+Selecting any `ai` sub-feature also installs `chezmoi-dotfiles`,
+`dotfiles-compat`, `handoff`, `unslop-code`, `unslop-text`, `unslop-ui`, and the
+explicit-only `humanizer`.
 There is no separate submenu choice. A single canonical store under
 `~/.local/share/agent-skills` feeds per-skill links in `~/.agents/skills`.
 `~/.claude/skills` is a compatibility symlink to that root. A legacy real

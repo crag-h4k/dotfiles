@@ -19,11 +19,13 @@ Each fetched file has its own SHA-256 in
 `home/.chezmoiexternal.toml`. Humanizer's original `SKILL.md`,
 `agents/openai.yaml`, and license remain unchanged under `humanizer/upstream/`.
 The adjacent adapter adds cross-harness invocation policy without altering the
-upstream files. `handoff` and `chezmoi-dotfiles` are authored in this repository
-and have no upstream pin. The maintenance skill adapts earlier private guidance
-to current public repository behavior. Its decisions reference records sanitized
-evidence; private transcripts, account configuration, and employer material are
-excluded. It installs read-only with the other canonical skills.
+upstream files. `handoff`, `chezmoi-dotfiles`, and `dotfiles-compat` are authored
+in this repository and have no upstream pin. The maintenance skill adapts earlier
+private guidance to current public repository behavior. Its decisions reference
+records sanitized evidence; private transcripts, account configuration, and
+employer material are excluded. `dotfiles-compat` generalizes repeated
+compatibility checks of upstream releases into one procedure and carries no
+session records. Both install read-only with the other canonical skills.
 
 Selecting `ai > openviking` also installs `openviking-memory`,
 `openviking-skills`, and the `ov-experience-memory` adapter. The upstream source is
