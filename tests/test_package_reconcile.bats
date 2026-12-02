@@ -98,6 +98,23 @@ STUB
   [ "$(awk -F '\t' '{print $3, $8}' "$DOTFILES_PACKAGE_PLAN")" = 'blocked 2.20.2' ]
 }
 
+@test "SSH MCP deferred resolution installs under the approved run without a second prompt" {
+  export DOTFILES_PACKAGE_PLAN="$BATS_TEST_TMPDIR/plan" DOTFILES_PACKAGES_APPROVED=true DOTFILES_ASSUME_YES=0
+  export DOTFILES_TTY="$BATS_TEST_TMPDIR/missing-tty"
+  printf 'npm\tssh-mcp\tcheck\tfloating\tregistry\tssh-mcp\t-\t-\tresolve after Node installation\n' >"$DOTFILES_PACKAGE_PLAN"
+  cat >"$BATS_TEST_TMPDIR/bin/npm" <<'STUB'
+#!/bin/sh
+printf '{"ssh-mcp":{"wanted":"2.20.2"}}\n'
+exit 1
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/npm"
+  run bash -c 'source "$1/scripts/common.sh"; package_plan_resolve_deferred_ssh_mcp' _ "$ROOT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'covered by the approved package plan'* ]]
+  [ "$(awk -F '\t' '{print $3, $8}' "$DOTFILES_PACKAGE_PLAN")" = 'planned 2.20.2' ]
+  [ ! -e "$DOTFILES_TTY" ]
+}
+
 @test "OpenCode candidate resolution overrides an inherited release age without an exclude list" {
   cat >"$BATS_TEST_TMPDIR/bin/npm" <<'STUB'
 #!/bin/sh

@@ -682,8 +682,10 @@ ahead, or diverged managed Git checkouts are reported before installation.
 On a fresh host, missing Git or Neovim managers appear as bootstrap
 prerequisites. Missing chezmoi externals are resolved after configuration
 materializes them. The installer then displays the concrete package details
-and confirms any new actions before continuing; a current set needs no second
-approval. Unattended mode retains its explicit assume-yes behavior.
+and installs them under the approval already given; it does not ask again. A
+resolved source that was not in the approved plan still asks, and so does a
+standalone run with no prior approval. Unattended mode retains its explicit
+assume-yes behavior.
 
 Every installer run saves output, its plan, and final exit status under
 `${XDG_STATE_HOME:-~/.local/state}/dotfiles/install/`, with private permissions.

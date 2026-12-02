@@ -241,6 +241,31 @@ STUB
   [ "$(package_plan_field git-runtime sample 9)" = 'resolved Git plan was not approved' ]
 }
 
+@test "an approved run covers a deferred Git plan without a second prompt" {
+  export DOTFILES_PACKAGE_PLAN="$BATS_TEST_TMPDIR/plan" DOTFILES_ASSUME_YES=0 DOTFILES_PACKAGES_APPROVED=true
+  export DOTFILES_TTY="$BATS_TEST_TMPDIR/no-terminal"
+  local wanted
+  wanted=$(advance_ref "$REMOTE" refs/heads/main approved)
+  printf 'git-runtime\tsample\tcheck\tfloating\t%s\t%s\t-\t-\tresolve after Git installation\n' "$REMOTE" "$EXTERNAL" >"$DOTFILES_PACKAGE_PLAN"
+  run package_plan_resolve_deferred_git
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'covered by the approved package plan'* ]]
+  [ "$(package_plan_field git-runtime sample 3)" = update ]
+  [ "$(package_target git-runtime sample)" = "$wanted" ]
+  [ ! -e "$DOTFILES_TTY" ]
+}
+
+@test "a resolved plan with a source outside the approved plan still asks" {
+  export DOTFILES_PACKAGE_PLAN="$BATS_TEST_TMPDIR/approved" DOTFILES_ASSUME_YES=0 DOTFILES_PACKAGES_APPROVED=true
+  export DOTFILES_TTY="$BATS_TEST_TMPDIR/no-terminal"
+  local plan="$BATS_TEST_TMPDIR/resolved"
+  printf 'npm\ttool\tinstalled\tfloating\torigin\ttool\t1.0.0\t1.0.0\tcurrent\n' >"$DOTFILES_PACKAGE_PLAN"
+  printf 'git-runtime\tsample\tupdate\tfloating\torigin\tpath\told\tnew\tupdate\n' >"$plan"
+  run package_plan_confirm "$plan" deferred
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'no terminal available'* ]]
+}
+
 @test "candidate fetch leaves populated submodule refs unchanged" {
   local child="$BATS_TEST_TMPDIR/child" parent="$BATS_TEST_TMPDIR/parent" checkout="$BATS_TEST_TMPDIR/checkout"
   git init -q "$child"
