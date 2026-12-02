@@ -25,7 +25,7 @@ if not vim.uv.fs_stat(lazy_dir .. "/lua/lazy/init.lua") then
     lazy_dir,
     nil,
     target,
-    target and "bootstrap manager; display and confirm plugin plan afterwards" or "could not resolve Lazy bootstrap"
+    target and "bootstrap manager; display plugin plan afterwards" or "could not resolve Lazy bootstrap"
   )
   return
 end

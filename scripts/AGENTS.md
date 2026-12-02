@@ -11,6 +11,9 @@ workflows reference for changes to planning, installation, backup, or recovery.
 - One package run refreshes the relevant metadata, resolves the plan, and asks
   for one approval. Install the approved candidates; do not resolve a different
   latest release after the user approves. Current packages should skip work.
+  Rows that can only resolve after bootstrap (SSH MCP, Git checkouts, Neovim
+  packages) are displayed and covered by that approval; ask again only for a
+  source the approved plan did not list.
 - Preserve configs-only behavior, a default-no confirmation, and the explicit
   unattended opt-in. Declining one run must not rewrite persisted installMode.
   Every package-mode apply checks selected packages through the post-apply hook;

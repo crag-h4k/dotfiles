@@ -342,6 +342,37 @@ STUB
   [ ! -e "$log" ]
 }
 
+@test "approved run covers newly resolved packages from sources it already listed" {
+  local stubs="$BATS_TEST_TMPDIR/stubs" plan="$BATS_TEST_TMPDIR/bootstrap.tsv"
+  local root="$XDG_DATA_HOME/nvim/lazy/lazy.nvim" log="$BATS_TEST_TMPDIR/bootstrap.log"
+  mkdir -p "$stubs"
+  rm "$root/lua/lazy/init.lua"
+  printf 'neovim-plugin\tlazy.nvim\tcheck\tfloating\tfixture\t%s\t-\t%s\tbootstrap\n' "$root" "$TEST_CANDIDATE" >"$plan"
+  printf 'mason-packages\tinstalled Mason package set\tcheck\tfloating\tmason-registry\t-\t-\t-\tresolve after bootstrap\n' >>"$plan"
+  cat >"$stubs/nvim" <<'STUB'
+#!/bin/sh
+case "$*" in
+  *plan-neovim-packages.lua*) printf 'mason-packages\tpyright\tplanned\tfloating\tmason-registry\t-\t-\t2\tresolved after bootstrap\n' ;;
+  *update-neovim-packages.lua*) printf 'apply\n' >>"$TEST_BOOTSTRAP_LOG" ;;
+  *) exit 1 ;;
+esac
+STUB
+  chmod +x "$stubs/nvim"
+  # The positional arguments are expanded by the child shell.
+  # shellcheck disable=SC2016
+  run env PATH="$stubs:$PATH" DOTFILES_PACKAGE_PLAN="$plan" DOTFILES_ASSUME_YES=0 \
+    DOTFILES_PACKAGES_APPROVED=1 DOTFILES_TTY="$BATS_TEST_TMPDIR/no-tty" TEST_BOOTSTRAP_LOG="$log" \
+    bash -c '
+      source "$1"
+      bootstrap_lazy() { mkdir -p "$1/lua/lazy"; : >"$1/lua/lazy/init.lua"; }
+      update_neovim_native_packages
+    ' _ "$REPO_ROOT/scripts/install-neovim.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'covered by the approved package plan'* ]]
+  [ "$(cat "$log")" = apply ]
+  [ ! -e "$BATS_TEST_TMPDIR/no-tty" ]
+}
+
 @test "fresh Lazy bootstrap resolves the commit behind its annotated stable tag" {
   local stubs="$BATS_TEST_TMPDIR/bootstrap-git"
   mkdir -p "$stubs"
