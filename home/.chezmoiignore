@@ -88,6 +88,7 @@ Library/Application Support
 .local/share/agent-skills/pr-watch
 .local/share/agent-skills/git-worktree
 .local/share/agent-skills/chezmoi-dotfiles
+.local/share/agent-skills/dotfiles-compat
 .local/share/agent-skills/humanizer
 .local/share/agent-skills/unslop-code
 .local/share/agent-skills/unslop-text
@@ -98,6 +99,7 @@ Library/Application Support
 .agents/skills/pr-watch
 .agents/skills/git-worktree
 .agents/skills/chezmoi-dotfiles
+.agents/skills/dotfiles-compat
 .agents/skills/humanizer
 .agents/skills/unslop-code
 .agents/skills/unslop-text

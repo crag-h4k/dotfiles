@@ -111,6 +111,10 @@ class LayoutRejectionTests(unittest.TestCase):
             path = canonical / "chezmoi-dotfiles" / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
+        for relative in VALIDATOR.COMPAT_SKILL_FILES:
+            path = canonical / "dotfiles-compat" / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
         return root
 
     def test_accepts_canonical_first_party_layout(self) -> None:
@@ -238,6 +242,10 @@ class SkillDeploymentTests(unittest.TestCase):
                     ".local/share/agent-skills/chezmoi-dotfiles/references/workflows.md",
                     ".local/share/agent-skills/chezmoi-dotfiles/references/decisions.md",
                     ".agents/skills/chezmoi-dotfiles",
+                    ".local/share/agent-skills/dotfiles-compat/SKILL.md",
+                    ".local/share/agent-skills/dotfiles-compat/references/opencode.md",
+                    ".local/share/agent-skills/dotfiles-compat/references/upstreams.md",
+                    ".agents/skills/dotfiles-compat",
                     ".claude/skills",
                     ".config/opencode/commands/dotfiles.md",
                 ):
@@ -466,6 +474,39 @@ class SkillDeploymentTests(unittest.TestCase):
         self.assertEqual(claude_root.resolve(), (self.destination / ".agents/skills").resolve())
         self.assertEqual((claude_root / "chezmoi-dotfiles/SKILL.md").read_bytes(), (canonical / "SKILL.md").read_bytes())
         self.assertEqual(independent.read_text(), "Independent local skill\n")
+
+    def test_compat_skill_applies_read_only_with_one_canonical_copy(self) -> None:
+        self.config.write_text(VALIDATOR.component_config({"opencode"}))
+        canonical = self.destination / ".local/share/agent-skills/dotfiles-compat"
+        linked = self.destination / ".agents/skills/dotfiles-compat"
+        for target in (canonical, linked):
+            target.parent.mkdir(parents=True, exist_ok=True)
+        self.run_chezmoi("apply", "--", str(canonical), str(linked))
+        for relative in VALIDATOR.COMPAT_SKILL_FILES:
+            deployed = canonical / relative.replace("readonly_", "")
+            source = REPO_ROOT / "home/dot_local/share/agent-skills/dotfiles-compat" / relative
+            self.assertEqual(deployed.read_bytes(), source.read_bytes())
+            self.assertEqual(deployed.stat().st_mode & 0o222, 0)
+        self.assertTrue(linked.is_symlink())
+        self.assertEqual(linked.resolve(), canonical.resolve())
+        self.assertEqual(
+            (linked / "references/opencode.md").read_bytes(),
+            (canonical / "references/opencode.md").read_bytes(),
+        )
+
+    def test_first_party_manifest_check_covers_the_compat_skill(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            relative = "home/dot_local/share/agent-skills"
+            for skill_id in VALIDATOR.FIRST_PARTY_SKILL_IDS:
+                shutil.copytree(REPO_ROOT / relative / skill_id, root / relative / skill_id)
+            self.assertEqual(VALIDATOR.validate_maintainer_skill(root), [])
+            manifest = root / relative / "dotfiles-compat/readonly_SKILL.md"
+            manifest.write_text(manifest.read_text().replace(
+                "name: dotfiles-compat", "name: wrong-id\nallowed-tools: Bash", 1))
+            findings = VALIDATOR.validate_maintainer_skill(root)
+            self.assertTrue(any("discovery ID" in finding for finding in findings))
+            self.assertTrue(any("pre-approve" in finding for finding in findings))
 
 
 if __name__ == "__main__":

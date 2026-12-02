@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GIT_SKILL_IDS = ("git-publish", "pr-watch", "git-worktree")
 CORE_SKILL_IDS = (
-    "chezmoi-dotfiles", "handoff", "humanizer", "unslop-code", "unslop-text", "unslop-ui"
+    "chezmoi-dotfiles", "dotfiles-compat", "handoff", "humanizer", "unslop-code", "unslop-text", "unslop-ui"
 ) + GIT_SKILL_IDS
 OPENVIKING_SKILL_IDS = ("openviking-memory", "openviking-skills", "ov-experience-memory", "openviking-cleanup", "openviking-import")
 CAVEMAN_SKILL_IDS = ("caveman", "caveman-review")
@@ -37,6 +37,12 @@ DOTFILES_SKILL_FILES = (
     "references/readonly_workflows.md",
     "references/readonly_decisions.md",
 )
+COMPAT_SKILL_FILES = (
+    "readonly_SKILL.md",
+    "references/readonly_opencode.md",
+    "references/readonly_upstreams.md",
+)
+FIRST_PARTY_SKILL_IDS = ("chezmoi-dotfiles", "dotfiles-compat")
 AI_FEATURES = (
     "claude_hooks",
     "codex_hooks",
@@ -53,6 +59,7 @@ ALLOWED_URL_HOSTS = {
     "docs.github.com",
     "github.com",
     "opencode.ai",
+    "opentui.com",
     "raw.githubusercontent.com",
     "www.chezmoi.io",
 }
@@ -62,6 +69,8 @@ PUBLIC_TEXT_FILES = (
     "docs/agent-skills.md",
     *(f"home/dot_local/share/agent-skills/chezmoi-dotfiles/{path}"
       for path in DOTFILES_SKILL_FILES),
+    *(f"home/dot_local/share/agent-skills/dotfiles-compat/{path}"
+      for path in COMPAT_SKILL_FILES),
     "home/dot_local/share/agent-skills/readonly_PROVENANCE.md",
     "home/dot_local/share/agent-skills/humanizer/readonly_SKILL.md",
     "home/dot_local/share/agent-skills/humanizer/agents/readonly_openai.yaml",
@@ -506,6 +515,7 @@ def validate_layout(root: Path) -> list[str]:
         canonical_root / "private_caveman/.keep",
         canonical_root / "private_caveman-review/.keep",
         *(canonical_root / "chezmoi-dotfiles" / path for path in DOTFILES_SKILL_FILES),
+        *(canonical_root / "dotfiles-compat" / path for path in COMPAT_SKILL_FILES),
         *(canonical_root / skill_id / name for skill_id in GIT_SKILL_IDS
           for name in ("readonly_SKILL.md", "readonly_LICENSE")),
     }
@@ -535,25 +545,27 @@ def validate_component_contract(root: Path) -> list[str]:
 
 
 def validate_maintainer_skill(root: Path) -> list[str]:
-    """Check the first-party manifest without imposing a tool permission policy."""
-    text = (
-        root / "home/dot_local/share/agent-skills/chezmoi-dotfiles/readonly_SKILL.md"
-    ).read_text(encoding="utf-8")
-    match = re.match(r"\A---\n(.*?)\n---\n", text, re.DOTALL)
-    if match is None:
-        return ["chezmoi-dotfiles: missing YAML frontmatter"]
-    header = match.group(1)
+    """Check the first-party manifests without imposing a tool permission policy."""
     errors: list[str] = []
-    if not re.search(r"^name: chezmoi-dotfiles$", header, re.MULTILINE):
-        errors.append("chezmoi-dotfiles: manifest name must match its discovery ID")
-    if not re.search(r"^description: \S", header, re.MULTILINE):
-        errors.append("chezmoi-dotfiles: missing discovery description")
-    if re.search(r"^allowed-tools:", header, re.MULTILINE):
-        errors.append("chezmoi-dotfiles: manifest must not pre-approve tools")
-    if re.search(
-        r"(?:disable-model-invocation:\s*true|opencode/autoinvoke:\s*false)", header
-    ):
-        errors.append("chezmoi-dotfiles: normal model selection must remain enabled")
+    for skill_id in FIRST_PARTY_SKILL_IDS:
+        text = (
+            root / f"home/dot_local/share/agent-skills/{skill_id}/readonly_SKILL.md"
+        ).read_text(encoding="utf-8")
+        match = re.match(r"\A---\n(.*?)\n---\n", text, re.DOTALL)
+        if match is None:
+            errors.append(f"{skill_id}: missing YAML frontmatter")
+            continue
+        header = match.group(1)
+        if not re.search(rf"^name: {re.escape(skill_id)}$", header, re.MULTILINE):
+            errors.append(f"{skill_id}: manifest name must match its discovery ID")
+        if not re.search(r"^description: \S", header, re.MULTILINE):
+            errors.append(f"{skill_id}: missing discovery description")
+        if re.search(r"^allowed-tools:", header, re.MULTILINE):
+            errors.append(f"{skill_id}: manifest must not pre-approve tools")
+        if re.search(
+            r"(?:disable-model-invocation:\s*true|opencode/autoinvoke:\s*false)", header
+        ):
+            errors.append(f"{skill_id}: normal model selection must remain enabled")
     return errors
 
 

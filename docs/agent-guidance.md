@@ -20,6 +20,14 @@ covers component changes, package failures, terminal diagnosis, and deployment.
 The [decisions reference](../home/dot_local/share/agent-skills/chezmoi-dotfiles/references/readonly_decisions.md)
 records sanitized evidence and superseded assumptions.
 
+For an upstream release, the
+[dotfiles-compat skill](../home/dot_local/share/agent-skills/dotfiles-compat/readonly_SKILL.md)
+holds the compatibility procedure: lookups, queries, checks, and what counts as
+verified. Its [OpenCode V2 checklist](../home/dot_local/share/agent-skills/dotfiles-compat/references/readonly_opencode.md)
+and [other upstreams](../home/dot_local/share/agent-skills/dotfiles-compat/references/readonly_upstreams.md)
+pages carry the commands. Keep those pages current when a check changes, such as
+a renamed hook or a moved schema URL.
+
 The skill installs through the existing shared AI asset gate. It is authored in
 this repository and normally available to model selection. OpenCode2 is the
 primary audience; Claude, Codex, CodeCompanion, and Copilot share its canonical
@@ -31,6 +39,7 @@ After a normal deployment, OpenCode supports:
 /dotfiles
 /dotfiles diagnose a repeated package update
 /dotfiles refresh-guidance
+/dotfiles compat opencode 2.5.0
 ```
 
 An empty command reports orientation. A task follows its authorized scope;

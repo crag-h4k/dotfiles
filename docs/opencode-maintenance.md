@@ -10,6 +10,9 @@
 Read the repo's `docs/operation.md`, `docs/notifications.md`, and
 `docs/agent-skills.md`. This integration targets OpenCode V2. Check the actual
 CLI, server, plugin SDK, and terminal versions when diagnosing compatibility.
+For a new release, run `/dotfiles compat`; the `dotfiles-compat` skill holds the
+checklist, and a rule found there that stops being true belongs fixed in both
+places.
 
 - The wrapper owns the isolated CLI entrypoint. An attached client can use a
   different server and filesystem; establish that boundary before claiming the

@@ -7,6 +7,7 @@
 - [Harness support](#harness-support)
 - [Invocation](#invocation)
   - [Dotfiles maintenance](#dotfiles-maintenance)
+  - [Compatibility updates](#compatibility-updates)
   - [Handoff](#handoff)
   - [Git publishing and review](#git-publishing-and-review)
   - [Unslop](#unslop)
@@ -29,6 +30,7 @@ The only canonical copies live under `~/.local/share/agent-skills/`:
 ~/.local/share/agent-skills/
 ├── PROVENANCE.md
 ├── chezmoi-dotfiles/
+├── dotfiles-compat/
 ├── handoff/
 ├── git-publish/
 ├── pr-watch/
@@ -133,6 +135,31 @@ skill grant no tool permissions and do not automatically deploy or publish.
 The canonical `SKILL.md` and references are first-party read-only assets. Read
 the source skill directly when working on a checkout before its normal apply.
 See [Agent guidance](agent-guidance.md) for the scoped contracts and evidence.
+
+### Compatibility updates
+
+`dotfiles-compat` is a child of `chezmoi-dotfiles` for upstream releases. It is
+available for normal model selection and installs with the same AI gate. Use the
+same router with a `compat` argument:
+
+```text
+/dotfiles compat opencode 2.5.0
+/dotfiles compat
+```
+
+With a release named it audits that release against the repository and the live
+install. With none it audits what is installed. The skill carries the order of
+work and the rules; its `references/opencode.md` holds the OpenCode V2 checklist
+(baseline, changelog and schema lookups, GitHub compare queries, type-check,
+runtime and TUI smoke tests, dependency audit) and `references/upstreams.md`
+covers the other pins (OpenViking, Caveman, prek, Actions, chezmoi, terminal
+tools).
+
+An audit reports first and labels each surface VERIFIED or UNVERIFIED. It changes
+nothing without its own approval, and keeps machine-local fixes apart from
+repository fixes. Installing a type-check or validator tool, restarting the shared
+service, and editing live config each need an explicit go-ahead. The command and
+skill grant no tool permissions.
 
 ### Handoff
 
@@ -274,13 +301,14 @@ Humanizer's adapter carries all host-specific controls:
 - Codex: `policy.allow_implicit_invocation: false`
 
 No implicit-invocation restrictions are added to the unslop skills, `handoff`,
-or `chezmoi-dotfiles`.
+`chezmoi-dotfiles`, or `dotfiles-compat`.
 
 ## Provenance and pins
 
-`handoff` and `chezmoi-dotfiles` are authored in this repository and have no
-external pin. Maintenance references carry sanitized decisions and workflows;
-private session data and local harness settings remain outside the public source.
+`handoff`, `chezmoi-dotfiles`, and `dotfiles-compat` are authored in this
+repository and have no external pin. Maintenance references carry sanitized
+decisions and workflows; private session data and local harness settings remain
+outside the public source.
 
 | Skills | Audited upstream | Archive SHA-256 |
 | --- | --- | --- |
