@@ -131,6 +131,18 @@ package_plan_needs_confirmation() {
     awk -F '\t' '$3 ~ /^(planned|update|check|remove)$/ { action = 1 } END { exit !action }' "$1"
 }
 
+# The run's single approval also covers rows only resolvable after bootstrap
+# (SSH MCP on a fresh host, Git checkouts, Neovim packages). A resolved plan is
+# covered when the run was approved and every source in it was already in the
+# approved plan; a source that was not still asks.
+package_plan_is_covered() {
+    _is_truthy "${DOTFILES_PACKAGES_APPROVED:-}" || return 1
+    [[ -s "${DOTFILES_PACKAGE_PLAN:-}" ]] || return 1
+    awk -F '\t' 'FILENAME == ARGV[1] { approved[$1] = 1; next }
+        !($1 in approved) { missing = 1 }
+        END { exit (missing ? 1 : 0) }' "$DOTFILES_PACKAGE_PLAN" "$1"
+}
+
 package_plan_confirm() {
     local plan="$1" label="$2" dev="${DOTFILES_TTY:-/dev/tty}" response
     "$_COMMON_SH_DIR/package-plan.sh" --display-file "$plan" || return 1
@@ -138,6 +150,10 @@ package_plan_confirm() {
         return 0
     fi
     if _is_truthy "${DOTFILES_ASSUME_YES:-}"; then return 0; fi
+    if package_plan_is_covered "$plan"; then
+        info "$label: covered by the approved package plan"
+        return 0
+    fi
     if [[ ! -e "$dev" ]] || ! (: <"$dev") 2>/dev/null; then
         warn "$label: no terminal available to approve the resolved plan"
         return 1
@@ -196,7 +212,7 @@ package_plan_resolve_deferred_ssh_mcp() {
     done <"$DOTFILES_PACKAGE_PLAN"
     [[ "${#_records[@]}" -gt 0 ]] || return 0
     # Node/npm may not exist when the initial plan is approved on a fresh host.
-    # Resolve only after bootstrap and ask again before installing that candidate.
+    # Resolve only after bootstrap, then show the candidate; the approved plan covers it.
     # shellcheck source-path=SCRIPTDIR
     # shellcheck source=package-resolve.sh
     source "$_COMMON_SH_DIR/package-resolve.sh"
