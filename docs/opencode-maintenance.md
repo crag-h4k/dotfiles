@@ -17,6 +17,10 @@ places.
 - The wrapper owns the isolated CLI entrypoint. An attached client can use a
   different server and filesystem; establish that boundary before claiming the
   repository is missing or changing another checkout.
+- `ai.openchamber` selects the local shared service for ordinary interactive
+  launches. Keep `openchamber-local` and the TUI on the same OC2 registration
+  and project directory. Do not copy session databases, provider credentials,
+  or service passwords into chezmoi.
 - Keep generic configuration in source and preserve unmanaged `cli.override.json`,
   `override.zsh`, `remote.env`, and `v2-plugins/local`. Private permissions, provider
   connections, notification bridges, and server routing belong in the overlays.

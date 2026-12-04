@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Open the web UI on loopback, attached to the normal local OC2 service."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+from urllib.parse import urlsplit
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=3000, help="local web port (default: 3000)")
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+
+    home = Path.home()
+    web = home / ".local/share/openchamber-web/current/bin/openchamber"
+    cli = home / ".local/bin/opencode2"
+    if not os.access(web, os.X_OK):
+        raise SystemExit("OpenChamber is missing; install the selected AI tools in package mode.")
+    env = os.environ.copy()
+    for key in ("OPENCODE_HOST", "OPENCODE_PORT", "OPENCODE_SKIP_START", "OPENCODE_PASSWORD",
+                "OPENCODE_SERVER_PASSWORD", "OPENCODE_SERVER_USERNAME"):
+        env.pop(key, None)
+    subprocess.run([cli, "service", "start"], env=env, check=True, stdout=subprocess.DEVNULL)
+    state = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state")
+    with (state / "opencode/service.json").open() as registration:
+        service = json.load(registration)
+    url = urlsplit(service["url"])
+    if (url.scheme not in ("http", "https") or url.hostname not in ("localhost", "127.0.0.1", "::1")
+            or not url.port or url.username is not None or url.path not in ("", "/") or url.query or url.fragment):
+        raise SystemExit("Expected the shared OC2 service to advertise a local HTTP endpoint with a port.")
+
+    env.update(OPENCODE_HOST=f"{url.scheme}://{url.netloc}", OPENCODE_SKIP_START="true",
+               OPENCODE_BINARY=str(cli), OPENCHAMBER_RELAY_HOST="off", OPENCHAMBER_PUSH_RELAY_DISABLED="true")
+    if service.get("password"):
+        env["OPENCODE_SERVER_PASSWORD"] = service["password"]
+        env["OPENCODE_PASSWORD"] = service["password"]
+    os.execve(web, [web, "serve", "--foreground", "--host", "127.0.0.1", "--port", str(args.port)], env)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"openchamber-local: {error}") from None

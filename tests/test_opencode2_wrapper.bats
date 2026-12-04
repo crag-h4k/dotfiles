@@ -227,6 +227,65 @@ arg=--server
 arg=http://127.0.0.1:4096" ]
 }
 
+@test "OpenChamber makes ordinary and resumed TUI launches use the shared service" {
+  local root="${BATS_TEST_DIRNAME}/.." config="$BATS_TEST_TMPDIR/chezmoi.toml"
+  mkdir -p "$HOME/.config/opencode"
+  printf '[data.components.ai]\nopencode = true\nopenchamber = true\n' >"$config"
+  chezmoi execute-template --source "$root" --config "$config" <"$root/home/dot_config/opencode/dotfiles-background-service.tmpl" >"$HOME/.config/opencode/dotfiles-background-service"
+  run chezmoi execute-template --source "$root" --config "$config" <"$root/home/.chezmoiignore"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *$'\n.local/bin/openchamber-local\n'* ]]
+  run env -u OPENCODE2_BACKGROUND_SERVICE "$WRAPPER" -s ses_example
+  [ "$status" -eq 0 ]
+  [ "$output" = "prefix=$PREFIX
+arg=-s
+arg=ses_example" ]
+
+  run env OPENCODE2_BACKGROUND_SERVICE=false "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'arg=--standalone'* ]]
+
+  printf '[data.components.ai]\nopencode = true\n' >"$config"
+  chezmoi execute-template --source "$root" --config "$config" <"$root/home/dot_config/opencode/dotfiles-background-service.tmpl" >"$HOME/.config/opencode/dotfiles-background-service"
+  run chezmoi execute-template --source "$root" --config "$config" <"$root/home/.chezmoiignore"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'\n.local/bin/openchamber-local\n'* ]]
+  run env -u OPENCODE2_BACKGROUND_SERVICE "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'arg=--standalone'* ]]
+}
+
+@test "local web launcher uses the registered endpoint and declines a non-loopback service" {
+  local web="$HOME/.local/share/openchamber-web/current/bin/openchamber"
+  local launcher="${BATS_TEST_DIRNAME}/../home/dot_local/bin/executable_openchamber-local"
+  export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
+  mkdir -p "${web%/*}" "$XDG_STATE_HOME/opencode"
+  cat >"$WRAPPER" <<'SH'
+#!/bin/sh
+test "$*" = 'service start' && test -z "${OPENCODE_HOST:-}${OPENCODE_PASSWORD:-}"
+SH
+  cat >"$web" <<'SH'
+#!/bin/sh
+set -eu
+test "$*" = 'serve --foreground --host 127.0.0.1 --port 3415'
+test "$OPENCODE_HOST" = 'http://127.0.0.1:5012'
+test "$OPENCODE_SKIP_START" = true
+test "$OPENCHAMBER_RELAY_HOST" = off
+test "$OPENCODE_SERVER_PASSWORD" = fixture
+test "$OPENCODE_PASSWORD" = fixture
+SH
+  chmod +x "$web"
+  printf '{"url":"http://127.0.0.1:5012","password":"fixture"}\n' >"$XDG_STATE_HOME/opencode/service.json"
+  run env OPENCODE_HOST=http://example.invalid:1234 OPENCODE_PASSWORD=stale "$launcher" --port 3415
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  printf '{"url":"http://example.invalid:5012","password":"fixture"}\n' >"$XDG_STATE_HOME/opencode/service.json"
+  run "$launcher"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Expected the shared OC2 service"* ]]
+  [[ "$output" != *fixture* ]]
+}
+
 @test "background service opt-in and subcommands stay unchanged" {
   run env OPENCODE2_BACKGROUND_SERVICE=true "$WRAPPER"
   [ "$status" -eq 0 ]

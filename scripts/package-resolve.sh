@@ -30,6 +30,7 @@ _resolve_npm() {
     local prefix="$HOME/.local" selector=latest manifest
     case "$name" in
         @opencode/cli) prefix="${OPENCODE2_NPM_PREFIX:-$HOME/.local/share/opencode2}"; selector="$OPENCODE2_VERSION" ;;
+        @openchamber/web) prefix="$HOME/.local/share/openchamber-web/current" ;;
         @github/copilot) prefix="${COPILOT_NPM_PREFIX:-$HOME/.local}"; selector="$COPILOT_VERSION" ;;
     esac
     manifest="$prefix/lib/node_modules/$name/package.json"
