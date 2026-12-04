@@ -18,9 +18,12 @@ places.
   different server and filesystem; establish that boundary before claiming the
   repository is missing or changing another checkout.
 - `ai.openchamber` selects the local shared service for ordinary interactive
-  launches. Keep `openchamber-local` and the TUI on the same OC2 registration
-  and project directory. Do not copy session databases, provider credentials,
-  or service passwords into chezmoi.
+  launches and merges OpenChamber's `useGlobalOpenCodeService` and
+  `opencodeBinary` settings, so `openchamber-local`, the desktop app, and the TUI
+  attach to the same OC2 registration; open the same project directory in each.
+  Do not pin OpenChamber with `OPENCODE_HOST`; the service address comes from
+  its registration and can change. Do not copy session databases, provider
+  credentials, or service passwords into chezmoi.
 - Keep generic configuration in source and preserve unmanaged `cli.override.json`,
   `override.zsh`, `remote.env`, and `v2-plugins/local`. Private permissions, provider
   connections, notification bridges, and server routing belong in the overlays.

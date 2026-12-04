@@ -255,35 +255,43 @@ arg=ses_example" ]
   [[ "$output" == *'arg=--standalone'* ]]
 }
 
-@test "local web launcher uses the registered endpoint and declines a non-loopback service" {
+@test "local web launcher attaches through OpenChamber's shared-service mode" {
   local web="$HOME/.local/share/openchamber-web/current/bin/openchamber"
   local launcher="${BATS_TEST_DIRNAME}/../home/dot_local/bin/executable_openchamber-local"
-  export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
-  mkdir -p "${web%/*}" "$XDG_STATE_HOME/opencode"
+  local settings="$HOME/.config/openchamber/settings.json"
+  unset OPENCHAMBER_DATA_DIR
+  mkdir -p "${web%/*}" "${settings%/*}"
   cat >"$WRAPPER" <<'SH'
 #!/bin/sh
 test "$*" = 'service start' && test -z "${OPENCODE_HOST:-}${OPENCODE_PASSWORD:-}"
 SH
+  # Every variable that pins an address or skips the shared lookup is dropped.
   cat >"$web" <<'SH'
 #!/bin/sh
 set -eu
 test "$*" = 'serve --foreground --host 127.0.0.1 --port 3415'
-test "$OPENCODE_HOST" = 'http://127.0.0.1:5012'
-test "$OPENCODE_SKIP_START" = true
+test -z "${OPENCODE_HOST:-}${OPENCODE_PORT:-}${OPENCHAMBER_OPENCODE_PORT:-}${OPENCODE_SKIP_START:-}"
+test -z "${OPENCHAMBER_SKIP_OPENCODE_START:-}${OPENCODE_PASSWORD:-}${OPENCODE_SERVER_PASSWORD:-}"
+test "$OPENCODE_BINARY" = "$HOME/.local/bin/opencode2"
 test "$OPENCHAMBER_RELAY_HOST" = off
-test "$OPENCODE_SERVER_PASSWORD" = fixture
-test "$OPENCODE_PASSWORD" = fixture
 SH
   chmod +x "$web"
-  printf '{"url":"http://127.0.0.1:5012","password":"fixture"}\n' >"$XDG_STATE_HOME/opencode/service.json"
-  run env OPENCODE_HOST=http://example.invalid:1234 OPENCODE_PASSWORD=stale "$launcher" --port 3415
+  printf '{"themeId":"x","useGlobalOpenCodeService":true}' >"$settings"
+  run env OPENCODE_HOST=http://example.invalid:1234 OPENCODE_PORT=1234 OPENCODE_SKIP_START=true \
+    OPENCODE_PASSWORD=stale "$launcher" --port 3415
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  printf '{"url":"http://example.invalid:5012","password":"fixture"}\n' >"$XDG_STATE_HOME/opencode/service.json"
-  run "$launcher"
+
+  # Without shared-service mode OpenChamber would start a second OC2 server.
+  for content in '{"useGlobalOpenCodeService":false}' '[]' ''; do
+    printf '%s' "$content" >"$settings"
+    run "$launcher" --port 3415
+    [ "$status" -ne 0 ]
+  done
+  rm "$settings"
+  run "$launcher" --port 3415
   [ "$status" -ne 0 ]
-  [[ "$output" == *"Expected the shared OC2 service"* ]]
-  [[ "$output" != *fixture* ]]
+  [[ "$output" == *"shared OC2 service; run chezmoi apply"* ]]
 }
 
 @test "background service opt-in and subcommands stay unchanged" {

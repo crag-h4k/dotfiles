@@ -6,7 +6,15 @@ import json
 import os
 from pathlib import Path
 import subprocess
-from urllib.parse import urlsplit
+
+# Any of these pins OpenChamber to one OpenCode address or port, or stops it
+# from looking up the shared service, so a stale export would split the web UI
+# from the TUI. Passwords come from the service registration instead.
+PINNED_ENV = (
+    "OPENCODE_HOST", "OPENCODE_PORT", "OPENCHAMBER_OPENCODE_PORT", "OPENCHAMBER_INTERNAL_PORT",
+    "OPENCODE_SKIP_START", "OPENCHAMBER_SKIP_OPENCODE_START",
+    "OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD", "OPENCODE_SERVER_USERNAME",
+)
 
 
 def main():
@@ -21,29 +29,26 @@ def main():
     cli = home / ".local/bin/opencode2"
     if not os.access(web, os.X_OK):
         raise SystemExit("OpenChamber is missing; install the selected AI tools in package mode.")
+    # OpenChamber 2.8.0+ finds the service itself, and finds it again after an
+    # OpenCode restart from its settings, so nothing here pins its address.
+    data = Path(os.environ.get("OPENCHAMBER_DATA_DIR") or home / ".config/openchamber")
+    try:
+        settings = json.loads((data / "settings.json").read_text())
+    except FileNotFoundError:
+        settings = {}
+    if not isinstance(settings, dict) or settings.get("useGlobalOpenCodeService") is not True:
+        raise SystemExit("OpenChamber is not set to use the shared OC2 service; run chezmoi apply.")
+
     env = os.environ.copy()
-    for key in ("OPENCODE_HOST", "OPENCODE_PORT", "OPENCODE_SKIP_START", "OPENCODE_PASSWORD",
-                "OPENCODE_SERVER_PASSWORD", "OPENCODE_SERVER_USERNAME"):
+    for key in PINNED_ENV:
         env.pop(key, None)
     subprocess.run([cli, "service", "start"], env=env, check=True, stdout=subprocess.DEVNULL)
-    state = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state")
-    with (state / "opencode/service.json").open() as registration:
-        service = json.load(registration)
-    url = urlsplit(service["url"])
-    if (url.scheme not in ("http", "https") or url.hostname not in ("localhost", "127.0.0.1", "::1")
-            or not url.port or url.username is not None or url.path not in ("", "/") or url.query or url.fragment):
-        raise SystemExit("Expected the shared OC2 service to advertise a local HTTP endpoint with a port.")
-
-    env.update(OPENCODE_HOST=f"{url.scheme}://{url.netloc}", OPENCODE_SKIP_START="true",
-               OPENCODE_BINARY=str(cli), OPENCHAMBER_RELAY_HOST="off", OPENCHAMBER_PUSH_RELAY_DISABLED="true")
-    if service.get("password"):
-        env["OPENCODE_SERVER_PASSWORD"] = service["password"]
-        env["OPENCODE_PASSWORD"] = service["password"]
+    env.update(OPENCODE_BINARY=str(cli), OPENCHAMBER_RELAY_HOST="off", OPENCHAMBER_PUSH_RELAY_DISABLED="true")
     os.execve(web, [web, "serve", "--foreground", "--host", "127.0.0.1", "--port", str(args.port)], env)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(f"openchamber-local: {error}") from None

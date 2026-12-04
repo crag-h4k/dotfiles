@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+# home/dot_config/openchamber/modify_private_settings.json.tmpl
+# chezmoi modify_ script for ~/.config/openchamber/settings.json. The OpenChamber
+# desktop app and the openchamber-local web server both read and rewrite this
+# file, so chezmoi merges into it instead of replacing it. chezmoi runs the
+# script with the current file on stdin and writes what it prints to stdout.
+# Merge-only and idempotent across `chezmoi apply`.
+#
+# Ownership boundary:
+#   OWNED - re-asserted on every apply, so OpenChamber attaches to the same OC2
+#           background service as the TUI instead of starting a private
+#           `opencode2 serve` against the same session store:
+#             opencodeBinary            the managed opencode2 wrapper
+#             useGlobalOpenCodeService  OpenChamber 2.8.0+ shared-service mode
+#   KEPT  - everything else, in its original order: desktop hosts, client
+#           tokens, passwords, window state, projects, themes, and keys this
+#           script has never heard of.
+#
+# Output matches OpenChamber's own JSON.stringify(settings, null, 2) layout (two
+# spaces, raw UTF-8, no trailing newline), so an app write followed by an apply
+# is not a diff. Blank input is a first install. Anything that is not a JSON
+# object, such as a file caught mid-write, is passed through unchanged.
+import json
+import sys
+
+OWNED = {
+    "opencodeBinary": {{ printf "%s/.local/bin/opencode2" .chezmoi.homeDir | toJson }},
+    "useGlobalOpenCodeService": True,
+}
+
+
+def main():
+    raw = sys.stdin.read()
+    try:
+        data = json.loads(raw) if raw.strip() else {}
+        if not isinstance(data, dict):
+            raise ValueError("root is not a JSON object")
+    except ValueError as error:
+        print(f"modify_private_settings.json: leaving settings.json unchanged: {error}", file=sys.stderr)
+        sys.stdout.write(raw)
+        return
+    data.update(OWNED)
+    sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+main()

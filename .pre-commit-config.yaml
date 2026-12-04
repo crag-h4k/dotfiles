@@ -375,6 +375,13 @@ repos:
         pass_filenames: false
         files: ^(home/dot_config/opencode/modify_private_cli\.json\.tmpl|tests/test_merge_opencode_cli\.py)$
 
+      - id: pytest-merge-openchamber-settings
+        name: pytest openchamber settings.json (modify_private_settings.json.tmpl)
+        entry: uv run --with pytest pytest tests/test_merge_openchamber_settings.py -v
+        language: system
+        pass_filenames: false
+        files: ^(home/(dot_config/openchamber/modify_private_settings\.json\.tmpl|\.chezmoiignore)|tests/test_merge_openchamber_settings\.py)$
+
       - id: pytest-statusline-tokens
         name: pytest statusline (statusline-tokens.py)
         entry: uv run --with pytest pytest tests/test_statusline_tokens.py -v
