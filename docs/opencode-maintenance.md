@@ -97,10 +97,12 @@ places.
   connected, never to question forms. Configured denials create no request.
   That handler also owns Auto approval-failure notifications. Do not infer a
   failed approval from a timer in a second event subscriber.
-  YOLO's wildcard allow belongs on the primary agent itself, never in shared
-  or session permissions. The server context hook identifies YOLO to the model
-  only on its own turns, so the Git/Terraform confirmation exception follows
-  the selected agent without replacing the provider's base prompt.
+  YOLO's server-side `permission.hook("evaluate")` changes only an `ask` for
+  the acting YOLO agent. A wildcard allow on the agent would override
+  configured denials and still lose to a later session rule. Never save an
+  approval or answer a question form here. The server context hook identifies
+  YOLO only on its own turns, so the Git/Terraform confirmation exception
+  follows the selected agent without replacing the provider's base prompt.
   Keep the native agent picker available if the plugin fails to load.
   Before the first prompt creates a session, Shift+Tab falls through to the
   native home-screen agent cycle. Do not create or query a session merely to

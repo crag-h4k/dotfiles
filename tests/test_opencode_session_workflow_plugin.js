@@ -41,13 +41,31 @@ async function verifyWorkflowAgents(ts, sourcePath) {
     },
   })
   const agents = { auto: {}, yolo: {} }
+  const sessions = { amber: { agent: "yolo" }, control: { agent: "build" } }
   let onContext
+  let evaluate
   await module.exports.default.setup({
     agent: { transform: (callback) => callback({ update: (id, change) => change(agents[id]) }) },
-    session: { hook: (name, callback) => { assert.equal(name, "context"); onContext = callback } },
+    session: {
+      hook: (name, callback) => { assert.equal(name, "context"); onContext = callback },
+      get: ({ sessionID }) => sessions[sessionID],
+    },
+    permission: { hook: (name, callback) => { assert.equal(name, "evaluate"); evaluate = callback } },
   })
   assert.equal(agents.auto.name, "Auto")
   assert.equal(agents.yolo.name, "YOLO")
+  for (const agent of ["build", "plan", "auto", "yolo", "general"]) {
+    for (const effect of ["ask", "deny", "allow"]) {
+      const check = { agent, sessionID: "amber", action: "shell", resources: ["getconf LONG_BIT"], effect }
+      await evaluate(check)
+      assert.equal(check.effect, agent === "yolo" && effect === "ask" ? "allow" : effect)
+    }
+  }
+  for (const sessionID of Object.keys(sessions)) {
+    const check = { sessionID, action: "edit", resources: ["example.txt"], effect: "ask" }
+    await evaluate(check)
+    assert.equal(check.effect, sessionID === "amber" ? "allow" : "ask")
+  }
   for (const agent of ["build", "plan", "auto", "yolo", "build"]) {
     const system = [{ type: "text", text: "Provider instructions" }]
     onContext({ agent, system })
