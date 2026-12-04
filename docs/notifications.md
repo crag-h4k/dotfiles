@@ -19,10 +19,10 @@ needs attention. The visual cue is present for every tmux notification except
 one OpenCode case, described under [OpenCode](#opencode). Sound is optional per
 group, and an empty sound disables it.
 
-There are no notification-center popups. Outside tmux, the process notifier, the
-Claude and Codex hooks, and the OpenCode bridge deliberately do nothing. The one
-outside-tmux sound is OpenCode's own attention sound, which the `opencode2`
-wrapper configures from this file.
+There are no notification-center popups. Outside tmux, the process notifier and
+the Claude and Codex hooks deliberately do nothing. OpenCode tints the terminal
+background itself, and its own attention sound, which the `opencode2` wrapper
+configures from this file, is the one outside-tmux sound.
 
 ## Configuration and rendering
 
@@ -99,12 +99,12 @@ Restart Claude or Codex after changing their hook configuration.
 
 ## OpenCode
 
-OpenCode has no hook mechanism, so the bridge is a plugin:
-`~/.config/opencode/plugin/notify.ts`. Its native V2 `setup()` export subscribes
-to the public server event stream.
-
-The plugin shells out to `~/.config/notify/opencode-events.sh`, which takes the
-verb and a group name.
+OpenCode has no hook mechanism, so its alerts come from the `attention-tabs`
+terminal plugin, `~/.config/opencode/v2-plugins/attention-tabs`. It runs inside
+the OpenCode TUI, in the pane you are using, and subscribes to the TUI's event
+stream. Inside tmux it shells out to `~/.config/notify/opencode-events.sh`, which
+takes a verb and a group name. Outside tmux it tints the terminal itself; see
+[Outside tmux](#outside-tmux).
 
 Unlike Claude and Codex, OpenCode splits attention into three groups, so the
 pane color says what it is waiting for:
@@ -120,10 +120,10 @@ pane color says what it is waiting for:
   until you answer, on `form.created`. Integration auth forms reuse the
   same event and also block, so they notify too.
 
-An older asynchronous notification check cannot replace a newer attention cue.
-Auto permission alerts require the managed session-workflow terminal plugin to
-be loaded. Custom shared-service notification bridges must also skip automatic
-permission asks; their independent event handlers are not managed here.
+An older asynchronous notification check cannot replace a newer attention cue, an
+answered permission does not alert late, and new activity in a session cancels its
+pending finish. Auto permission alerts require the managed session-workflow
+terminal plugin to be loaded.
 
 Every one of those names was confirmed by subscribing a probe plugin to a live
 session. Do not add events from the SDK type union without observing them first.
@@ -131,25 +131,40 @@ The union advertises other event names that were not emitted by the tested V2
 build. The question case uses the observed `form.created` event rather than an
 unverified `question.*` name.
 
+### Which pane alerts
+
+Each TUI receives every session's events from its server. A standalone TUI owns
+its server, so that changes nothing there. On the shared background service
+(`oc2bg`, or every TUI once the OpenChamber component makes it the default),
+every connected TUI hears every session, so the plugin decides which one alerts:
+
+1. A TUI showing the session alerts for it.
+2. Otherwise the TUI that showed it last alerts, if that TUI is still running.
+3. Otherwise nobody does, until a TUI shows the session again.
+
+Each TUI records what it shows in OpenCode's shared plugin storage, under the
+same key that keeps the tab sorters in step. Records name the TUI process, so a
+plugin reload keeps them; a TUI that exits stops counting within
+`activeTtlMs` (15 s). The same rule filters the plugin's toasts and its
+elsewhere tint, so another pane's permission does not tint or toast yours. A
+session started by `opencode2 run` or in OpenChamber and never shown in a TUI
+alerts nowhere in tmux.
+
 Two mistakes here fail silently, and both are guarded:
 
 - **The child gets reaped.** Attention events arrive at the moment OpenCode tears
   down the execution. A child left in OpenCode's process group dies with it, so
-  an awaited `execFile` took a `SIGTERM` before it ever reached tmux. The plugin
-  spawns the shim with `detached: true` and calls `unref()` so it survives in its
-  own process group. Do not collapse that back into an awaited call.
-- **The pane id goes stale.** A background `opencode2 serve --service` keeps the
-  `TMUX_PANE` it first started in, which can be days old and cannot represent
-  sessions in multiple panes. The plugin does not fire from that shared service.
-  The shim still validates standalone pane ids against the live tmux server and
+  an awaited `execFile` once took a `SIGTERM` before it ever reached tmux. The
+  plugin spawns the shim with `detached: true` and calls `unref()` so it survives
+  in its own process group. Do not collapse that back into an awaited call.
+- **The pane id goes stale.** The pane comes from the TUI's own `$TMUX_PANE`, so
+  it is right for the pane the TUI runs in. After a tmux server restart an old id
+  can still be set; the shim validates it against the live tmux server and
   records stale-pane skips even when debug is off.
 
-Interactive `opencode2` launches default to `--standalone`, so the plugin shares
-the pane you are sitting in. `oc` and the temporary `oc2` alias use that default.
-`oc2bg` explicitly opts into the shared background service and gives up per-pane
-notifications.
-
-Restart OpenCode after editing the plugin.
+Turning off attention-tabs with a `-dotfiles.attention-tabs` control in
+`cli.json` turns off OpenCode alerts too. Restart OpenCode after editing the
+plugin.
 
 ### Focus gate
 
@@ -182,9 +197,29 @@ focus.
 
 ### Outside tmux
 
-The shim and the plugin both stay silent when `$TMUX` or `$TMUX_PANE` is unset.
-Sound there comes from OpenCode itself, so playing it from the bridge as well
-would double-fire.
+The shim does nothing when `$TMUX` or `$TMUX_PANE` is unset, except `describe`.
+The plugin covers the visual itself: it sets the terminal's default background
+with OSC 11 and puts it back with OSC 111. The OpenCode theme draws a transparent
+background, so the terminal color shows through, the same way a tmux pane tint
+does.
+
+The terminal tint follows the tmux rules:
+
+- An alert uses the group's `bg`; an elsewhere state uses its `elsewhereBg`. The
+  colors come from one `describe` call at startup, so `notify.yaml` stays the
+  only palette. A `bg` that is not `#rrggbb` shows no tint.
+- A keypress in OpenCode clears an alert or own tint. An elsewhere tint stays
+  until that tab is answered.
+- A new alert is not tinted while the terminal reports focus, like the tmux focus
+  gate. Unknown focus keeps the tint.
+- Closing OpenCode restores the background. If it crashes first, run
+  `printf '\e]111\a'`.
+
+Set the attention-tabs option `terminalTint: false` in `cli.json` to turn it off.
+Mouse clicks do not clear it; OpenCode exposes no renderer-wide click event.
+
+Sound outside tmux still comes from OpenCode itself, so the plugin does not play
+one there, or both would fire.
 
 The `opencode2` wrapper turns on OpenCode's native `attention.sound` and gives it
 the sounds from `notify.yaml`, by exporting a small `OPENCODE_CLI_CONFIG_CONTENT`.
@@ -248,8 +283,8 @@ cleared, by a key, a click, or the `clear` verb, an elsewhere tint is put back a
 the pane color and keeps the pill. Claude, Codex, and the zsh notifier never set an
 elsewhere option, so their clearing behaves exactly as before.
 
-The plugin owns these visuals. The server `notify.ts` keeps calling `fire` for
-now, so the two can both color a pane until that is reconciled.
+The plugin owns these visuals and the `fire` alerts, so the two never compete
+for the same pane.
 
 ## Debugging
 

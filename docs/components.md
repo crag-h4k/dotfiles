@@ -96,7 +96,7 @@ Git is in the default component set. AI and terminal configuration are opt-in.
 | --- | --- | --- | --- | --- |
 | `git` | `config` | `~/.gitconfig` | off | generic Git behavior plus an unmanaged `~/.gitconfig.override` include; creates an empty mode-600 override only when absent |
 | `git` | `ignore_global` | `~/.gitignore_global` | on | independent of the managed Git config |
-| `ai` | `opencode` | OpenCode V2 (`@opencode/cli`) + V2 config + notifier bridge | on when AI is selected | isolated npm prefix, managed wrapper, native permissions, and npm-latest statusline plugin |
+| `ai` | `opencode` | OpenCode V2 (`@opencode/cli`) + V2 config + attention plugin | on when AI is selected | isolated npm prefix, managed wrapper, native permissions, and npm-latest statusline plugin |
 | `ai` | `openviking` | local memory runtime, user services, and starter profiles | off | actual configuration and memory remain unmanaged; optional official OpenCode plugin |
 | `ai` | `statusline` | `~/.claude/settings.json` + `~/.codex/config.toml` (merge) | off | Claude renderer plus a matching selected-palette Codex theme; keeps those files managed when notify hooks are off |
 | `ai` | `claude_hooks` | `~/.claude/settings.json` (merge) | off | merges the Claude notify hooks |
@@ -215,15 +215,11 @@ runs it as a subcommand only when that directory is on `PATH`. See
 
 The managed `opencode2` wrapper launches interactive sessions with
 `--standalone`. `oc` and the temporary `oc2` alias use that default. `oc2bg`
-explicitly uses the shared background service. The
-notifier plugin runs inside the OpenCode server and its only pane signal is that
-server's own `TMUX_PANE`, fixed at server start. `--standalone` makes the server
-a child of the TUI, so one server maps to one pane. The shared background service
-is a single process for every session in every pane and holds one pane id, so
-with N panes, N-1 sessions notify the wrong pane. `oc2bg` is the deliberate
-opt-in to that shared service: it saves roughly 864 MB per pane and gives up
-per-pane notifications. The plugin does not fire from that shared service, so it
-cannot color the wrong pane. See [Notifications](notifications.md#opencode).
+explicitly uses the shared background service, one process for every session in
+every pane. It saves roughly 864 MB per pane. Notifications stay per pane in both
+modes: the attention-tabs plugin alerts from inside each TUI, and on the shared
+service only the TUI that shows a session, or showed it last, alerts for it. See
+[Notifications](notifications.md#which-pane-alerts).
 
 The managed `~/.local/bin/opencode2` wrapper executes the isolated binary at
 `~/.local/share/opencode2/bin/opencode2` and sets that directory as the npm

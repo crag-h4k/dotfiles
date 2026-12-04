@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # ~/.config/notify/opencode-events.sh
 # OpenCode attention shim: flags/clears the tmux pane via the shared notifier.
-# Called by the OpenCode notifier bridge plugin (~/.config/opencode/plugin/notify.ts)
-# and by the OpenCode TUI plugin:
-#   fire [group]          - OpenCode wants attention; the server plugin passes the
-#                           group that matches what it is waiting for (see below).
-#                           Tints the pane and plays the group's sound.
+# Called by the OpenCode attention-tabs TUI plugin (alerts, tints, describe) and
+# by the session-workflow TUI plugin (a failed Auto approval):
+#   fire [group]          - OpenCode wants attention; the TUI that owns the session
+#                           passes the group that matches what it is waiting for
+#                           (see below). Tints the pane and plays the group's sound.
 #   clear [group]         - the pane was re-engaged / a new prompt started. Clears
 #                           the pane's OWN tint; an elsewhere tint (below) stays.
 #   tint own <group>      - the viewed tab's own alert: pane tint plus window pill.

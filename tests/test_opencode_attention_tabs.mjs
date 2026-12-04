@@ -5,7 +5,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test, { after } from "node:test"
 import { DEFAULTS, SINK_SETTLE_MS, createController, normalizeOptions } from "../home/dot_config/opencode/v2-plugins/attention-tabs/controller.mjs"
-import { createSink, resolveCommand } from "../home/dot_config/opencode/v2-plugins/attention-tabs/sink.mjs"
+import { OSC_RESET, createSink, createTerminalSink, oscBackground, parsePalette, resolveCommand } from "../home/dot_config/opencode/v2-plugins/attention-tabs/sink.mjs"
+import { alertGroup } from "../home/dot_config/opencode/v2-plugins/attention-tabs/alerts.mjs"
 
 const PLUGIN = new URL("../home/dot_config/opencode/v2-plugins/attention-tabs/", import.meta.url)
 const read = (name) => readFileSync(new URL(name, PLUGIN), "utf8")
@@ -186,6 +187,7 @@ test("sorting ships off and the other defaults match the design", () => {
     toast: true,
     banner: true,
     tmuxSink: true,
+    terminalTint: true,
     notifierCommand: "~/.config/notify/opencode-events.sh",
     debounceMs: 300,
     activeTtlMs: 15000,
@@ -259,7 +261,7 @@ function fakeClock() {
   }
 }
 
-function harness({ options = {}, tabs = ["a", "b", "c", "d"], active = "a", route, instanceId = "me", realSink, settled = false } = {}) {
+function harness({ options = {}, tabs = ["a", "b", "c", "d"], active = "a", route, instanceId = "me", realSink, terminal = null, owned = tabs, settled = false } = {}) {
   const clock = fakeClock()
   const calls = { moves: [], focus: [], toasts: [], sync: [], sink: [] }
   const listeners = new Map()
@@ -277,7 +279,9 @@ function harness({ options = {}, tabs = ["a", "b", "c", "d"], active = "a", rout
     forms: {},
     route: route ?? { type: "session", sessionID: active },
     pending: [],
-    store: { tuis: {} },
+    // This TUI viewed every owned tab last, as it would have in a standalone run.
+    store: { tuis: {}, owners: Object.fromEntries(owned.map((id) => [id, { tui: instanceId, at: 1 }])) },
+    agent: "build",
   }
   const rootOf = (id) => {
     let current = id
@@ -291,6 +295,11 @@ function harness({ options = {}, tabs = ["a", "b", "c", "d"], active = "a", rout
   const listOf = (map, id) => (map[id] ? Array.from({ length: map[id] }, (_, index) => ({ id: `${id}-${index}` })) : [])
   const context = {
     options,
+    client: {
+      session: {
+        get: async ({ sessionID }) => ({ id: sessionID, agent: state.agent, parentID: state.sessions[sessionID]?.parentID }),
+      },
+    },
     data: {
       on: (type, handler) => {
         if (!listeners.has(type)) listeners.set(type, new Set())
@@ -359,6 +368,7 @@ function harness({ options = {}, tabs = ["a", "b", "c", "d"], active = "a", rout
     timers: clock.timers,
     instanceId,
     sinkDeps: realSink ?? recorder,
+    terminal,
   })
   controller.start()
   // Past the settle window a tint is sent at once. Tests of the window leave this off.
@@ -465,7 +475,7 @@ test("a live heartbeat from the other TUI keeps its tab pinned", () => {
 test("each TUI publishes its active tab and heartbeat, and removes its entry on cleanup", () => {
   const h = harness({ options: { sort: true, activeTtlMs: 15000 } })
   h.change()
-  assert.deepEqual(h.state.store.tuis.me, { tab: "a", at: h.clock.now() })
+  assert.deepEqual(h.state.store.tuis.me, { tab: "a", at: h.clock.now(), owner: "me" })
   const first = h.state.store.tuis.me.at
   h.clock.advance(6000)
   assert.ok(h.state.store.tuis.me.at > first, "heartbeat refreshed the entry")
@@ -803,10 +813,10 @@ test("a controller that replaces another holds its tint until the old release ha
 
 test("a controller without a sink or without release still cleans up", () => {
   const h = harness()
-  const bare = createController(h.context, {}, { now: h.clock.now, timers: h.clock.timers, instanceId: "bare", sink: { apply: () => false } })
+  const bare = createController(h.context, {}, { now: h.clock.now, timers: h.clock.timers, instanceId: "bare", sink: { apply: () => false }, terminal: null })
   bare.start()
   assert.doesNotThrow(() => bare.dispose())
-  const none = createController(h.context, {}, { now: h.clock.now, timers: h.clock.timers, instanceId: "none", sink: null })
+  const none = createController(h.context, {}, { now: h.clock.now, timers: h.clock.timers, instanceId: "none", sink: null, terminal: null })
   none.start()
   assert.doesNotThrow(() => none.dispose())
 })
@@ -894,7 +904,7 @@ test("setup, cleanup, setup leaves one live set of listeners and one toast per r
   assert.ok(live > 0)
   h.controller.dispose()
   assert.equal(counts(), 0)
-  const again = createController(h.context, {}, { now: h.clock.now, timers: h.clock.timers, instanceId: "second", sink: null })
+  const again = createController(h.context, {}, { now: h.clock.now, timers: h.clock.timers, instanceId: "second", ownerId: "me", sink: null, terminal: null })
   again.start()
   assert.equal(counts(), live)
   h.emit("permission.asked", { id: "p", sessionID: "c", action: "x", resources: [] })
@@ -905,7 +915,7 @@ test("setup, cleanup, setup leaves one live set of listeners and one toast per r
 
 test("a second live controller toasts too, which is why cleanup must remove the first", () => {
   const h = harness()
-  const other = createController(h.context, {}, { now: h.clock.now, timers: h.clock.timers, instanceId: "again", sink: null })
+  const other = createController(h.context, {}, { now: h.clock.now, timers: h.clock.timers, instanceId: "again", ownerId: "me", sink: null, terminal: null })
   other.start()
   h.emit("permission.asked", { id: "p", sessionID: "c", action: "x", resources: [] })
   assert.equal(h.calls.toasts.length, 2)
@@ -954,7 +964,7 @@ test("the entry registers one app slot for effects, one banner slot, and one com
 })
 
 test("nothing awaits a child process and no helper process is run synchronously", () => {
-  for (const name of ["sink.mjs", "controller.mjs", "rank.mjs", "tui.tsx"]) {
+  for (const name of ["sink.mjs", "controller.mjs", "rank.mjs", "alerts.mjs", "tui.tsx"]) {
     const source = read(name)
     assert.doesNotMatch(source, /execFile|execSync|spawnSync|\bexec\(/, name)
     assert.doesNotMatch(source, /\u2014/, name)
@@ -967,4 +977,318 @@ test("nothing awaits a child process and no helper process is run synchronously"
 
 test("the ranking module imports nothing from the host", () => {
   assert.doesNotMatch(read("rank.mjs"), /^import /m)
+})
+
+test("the entry feeds terminal keypresses and focus to the controller and removes the listeners", () => {
+  const source = read("tui.tsx")
+  assert.match(source, /keyInput\?\.on\?\.\("keypress", onKey\)/)
+  assert.match(source, /keyInput\?\.off\?\.\("keypress", onKey\)/)
+  assert.match(source, /on\?\.\("focus", onFocus\)/)
+  assert.match(source, /off\?\.\("blur", onBlur\)/)
+})
+
+// ---- alerts -------------------------------------------------------------------------------
+
+const settle = async (rounds = 4) => {
+  for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setImmediate(resolve))
+}
+const fires = (h) => h.calls.sink.filter((call) => call.startsWith("fire:"))
+
+test("the event groups match the notifier groups", async () => {
+  const lookup = (agent, parentID) => ({ getSession: async () => ({ agent, parentID }) })
+  const event = (type, data) => ({ type, data })
+  assert.equal(await alertGroup(event("session.execution.succeeded", { sessionID: "s" }), lookup("build")), "opencode")
+  assert.equal(await alertGroup(event("session.execution.succeeded", { sessionID: "c" }), lookup("build", "s")), undefined)
+  assert.equal(await alertGroup(event("permission.asked", { sessionID: "s", id: "p" }), lookup("build")), "opencode_permission")
+  assert.equal(await alertGroup(event("permission.asked", { sessionID: "s", id: "p" }), lookup("auto")), undefined)
+  assert.equal(await alertGroup(event("permission.asked", { sessionID: "s", id: "p", action: "question" }), lookup("auto")), "opencode_permission")
+  assert.equal(await alertGroup(event("form.created", { form: { sessionID: "s" } }), lookup("auto")), "opencode_question")
+  assert.equal(await alertGroup(event("session.viewed", { sessionID: "s" }), lookup("build")), undefined)
+  assert.equal(await alertGroup(event("permission.asked", {}), lookup("build")), undefined)
+})
+
+test("an owned session fires its group through the tmux notifier", async () => {
+  const h = harness()
+  h.emit("session.execution.succeeded", { sessionID: "a" })
+  h.emit("permission.asked", { id: "p1", sessionID: "b", action: "edit", resources: [] })
+  h.emit("form.created", { form: { id: "f1", sessionID: "c", title: "x", fields: [] } })
+  await settle()
+  assert.deepEqual(fires(h), ["fire:opencode", "fire:opencode_permission", "fire:opencode_question"])
+})
+
+test("child finishes and Auto approvals stay quiet", async () => {
+  const h = harness()
+  h.state.sessions.child = { id: "child", parentID: "a", time: { updated: 1 }, location: {} }
+  h.emit("session.execution.succeeded", { sessionID: "child" })
+  h.state.agent = "auto"
+  h.emit("permission.asked", { id: "p1", sessionID: "a", action: "edit", resources: [] })
+  await settle()
+  assert.deepEqual(fires(h), [])
+})
+
+test("an older finish never replaces a newer question", async () => {
+  const h = harness()
+  let release
+  const slow = new Promise((resolve) => { release = resolve })
+  const get = h.context.client.session.get
+  h.context.client.session.get = (input) => (input.sessionID === "a" ? slow : get(input))
+  h.emit("session.execution.succeeded", { sessionID: "a" })
+  h.emit("form.created", { form: { id: "f1", sessionID: "b", title: "x", fields: [] } })
+  await settle()
+  release({ agent: "build" })
+  await settle()
+  assert.deepEqual(fires(h), ["fire:opencode_question"])
+})
+
+test("an answered permission raises no late alert, and new work cancels a pending finish", async () => {
+  const h = harness()
+  let release
+  const slow = new Promise((resolve) => { release = resolve })
+  h.context.client.session.get = () => slow
+  h.emit("permission.asked", { id: "p1", sessionID: "a", action: "edit", resources: [] })
+  h.emit("permission.replied", { sessionID: "a", requestID: "p1" })
+  h.emit("session.execution.succeeded", { sessionID: "b" })
+  h.emit("form.created", { form: { id: "f1", sessionID: "b", title: "x", fields: [] } })
+  release({ agent: "build" })
+  await settle()
+  assert.deepEqual(fires(h), ["fire:opencode_question"])
+})
+
+test("a failed session lookup still raises a blocked permission", async () => {
+  const h = harness()
+  h.context.client.session.get = async () => { throw new Error("offline") }
+  h.emit("permission.asked", { id: "p1", sessionID: "a", action: "edit", resources: [] })
+  h.emit("session.execution.succeeded", { sessionID: "b" })
+  await settle()
+  assert.deepEqual(fires(h), ["fire:opencode_permission"])
+})
+
+test("a session another live TUI is viewing alerts there, not here: no fire, toast, or tint", async () => {
+  const h = harness({ settled: true })
+  h.state.store.tuis.other = { tab: "c", at: h.clock.now(), owner: "other" }
+  h.state.permissions.c = 1
+  h.emit("permission.asked", { id: "p1", sessionID: "c", action: "edit", resources: [] })
+  h.emit("session.execution.succeeded", { sessionID: "c" })
+  h.change()
+  await settle()
+  assert.deepEqual(fires(h), [])
+  assert.deepEqual(h.calls.toasts, [])
+  assert.deepEqual(h.calls.sink, ["tint:clear"], "no elsewhere tint for the other TUI's session")
+})
+
+test("the last viewer keeps alerting for a background session, and another viewer takes over", async () => {
+  const h = harness({ settled: true })
+  h.state.store.tuis.other = { tab: "d", at: h.clock.now(), owner: "other" }
+  h.state.store.owners.c = { tui: "other", at: h.clock.now() }
+  h.emit("session.execution.succeeded", { sessionID: "c" })
+  await settle()
+  assert.deepEqual(fires(h), [], "the other TUI viewed it last")
+  h.state.store.owners.c = { tui: "me", at: h.clock.now() }
+  h.emit("session.execution.succeeded", { sessionID: "c" })
+  await settle()
+  assert.deepEqual(fires(h), ["fire:opencode"])
+})
+
+test("a session whose last viewer is gone alerts nowhere until it is viewed again", async () => {
+  const h = harness({ owned: ["a"] })
+  h.state.store.owners.c = { tui: "gone", at: 1 }
+  h.emit("permission.asked", { id: "p1", sessionID: "c", action: "edit", resources: [] })
+  await settle()
+  assert.deepEqual(fires(h), [])
+  h.controller.focus("c")
+  h.emit("permission.asked", { id: "p2", sessionID: "c", action: "edit", resources: [] })
+  await settle()
+  assert.deepEqual(fires(h), ["fire:opencode_permission"], "the TUI viewing it owns it")
+})
+
+test("viewing a tab records this TUI as its last viewer under the process owner id", () => {
+  const h = harness({ owned: [] })
+  h.change()
+  assert.deepEqual(h.state.store.owners.a, { tui: "me", at: h.clock.now() })
+  h.controller.focus("b")
+  h.change()
+  assert.equal(h.state.store.owners.b.tui, "me")
+  h.state.store.owners.ghost = { tui: "nobody", at: 5 }
+  h.clock.advance(6000)
+  assert.equal(h.state.store.owners.ghost, undefined, "records of TUIs that are gone are pruned")
+  h.controller.dispose()
+  assert.equal(h.state.store.owners.b.tui, "me", "records survive a reload in the same process")
+})
+
+test("without shared storage every session alerts, as a standalone TUI always did", async () => {
+  const h = harness({ owned: [] })
+  const bare = createController({ ...h.context, storage: undefined }, {}, {
+    now: h.clock.now, timers: h.clock.timers, instanceId: "solo", terminal: null,
+    sinkDeps: { command: "/opt/notify", env: TMUX_ENV, isExecutable: () => true, spawn: (_c, args) => { h.calls.sink.push(args.join(":")); return { on() {}, unref() {} } } },
+  })
+  bare.start()
+  h.emit("form.created", { form: { id: "f1", sessionID: "d", title: "x", fields: [] } })
+  await settle()
+  assert.deepEqual(fires(h), ["fire:opencode_question"])
+  bare.dispose()
+})
+
+test("cleanup stops alerts that are still being checked", async () => {
+  const h = harness()
+  let release
+  h.context.client.session.get = () => new Promise((resolve) => { release = resolve })
+  h.emit("session.execution.succeeded", { sessionID: "a" })
+  await settle(1)
+  h.controller.dispose()
+  release({ agent: "build" })
+  await settle()
+  assert.deepEqual(fires(h), [])
+})
+
+// ---- terminal sink ------------------------------------------------------------------------
+
+const PALETTE = JSON.stringify({
+  groups: {
+    opencode: { bg: "#433c59", accent: "#c4a7e7" },
+    opencode_permission: { bg: "#4d4143", accent: "#f6c177" },
+    opencode_question: { bg: "default", accent: "#ea9a97" },
+  },
+  elsewhereBg: { opencode: "#332f48", opencode_permission: "#38313d", opencode_question: "nope" },
+})
+
+async function terminalSink(overrides = {}) {
+  const writes = []
+  const described = []
+  let ready = 0
+  const sink = createTerminalSink({
+    command: "/opt/notify",
+    env: {},
+    isTTY: true,
+    isExecutable: () => true,
+    write: (text) => { writes.push(text) },
+    describe: async (path) => { described.push(path); return PALETTE },
+    onReady: () => { ready += 1 },
+    ...overrides,
+  })
+  await settle()
+  return { sink, writes, described, ready: () => ready }
+}
+
+const own = (group) => ({ key: `own:${group}`, args: ["tint", "own", group] })
+const elsewhere = (group) => ({ key: `elsewhere:${group}`, args: ["tint", "elsewhere", group] })
+const CLEAR = { key: "clear", args: ["tint", "clear"] }
+
+test("the palette keeps only #rrggbb backgrounds", () => {
+  assert.deepEqual(parsePalette(PALETTE), {
+    own: { opencode: "#433c59", opencode_permission: "#4d4143" },
+    elsewhere: { opencode: "#332f48", opencode_permission: "#38313d" },
+  })
+  assert.equal(parsePalette("{}"), undefined)
+  assert.equal(parsePalette("not json"), undefined)
+})
+
+test("the terminal sink loads the palette once and tells the controller", async () => {
+  const t = await terminalSink()
+  assert.deepEqual(t.described, ["/opt/notify"])
+  assert.equal(t.ready(), 1)
+  assert.equal(t.sink.available(), true)
+})
+
+test("inside tmux, without a TTY, or without the notifier, the terminal sink does nothing", async () => {
+  for (const [name, overrides] of [
+    ["tmux", { env: TMUX_ENV }],
+    ["no TTY", { isTTY: false }],
+    ["no notifier", { isExecutable: () => false }],
+  ]) {
+    const t = await terminalSink(overrides)
+    assert.deepEqual(t.described, [], name)
+    assert.equal(t.sink.available(), false, name)
+    assert.equal(t.sink.apply(own("opencode")), false, name)
+    assert.equal(t.sink.fire("opencode"), false, name)
+    assert.deepEqual(t.writes, [], name)
+  }
+  const bad = await terminalSink({ describe: async () => "{}" })
+  assert.equal(bad.ready(), 0)
+  assert.equal(bad.sink.available(), false)
+  const failed = await terminalSink({ describe: async () => { throw new Error("ENOENT") } })
+  assert.equal(failed.sink.available(), false)
+})
+
+test("states map to OSC 11 colors, apply only changes, and the first clear is sent", async () => {
+  const t = await terminalSink()
+  t.sink.apply(CLEAR)
+  t.sink.apply(CLEAR)
+  t.sink.apply(elsewhere("opencode_permission"))
+  t.sink.apply(own("opencode_permission"))
+  t.sink.apply(own("opencode_permission"))
+  t.sink.apply(own("opencode_question"))
+  assert.deepEqual(t.writes, [OSC_RESET, oscBackground("#38313d"), oscBackground("#4d4143"), OSC_RESET])
+  assert.equal(oscBackground("#4d4143"), "\x1b]11;#4d4143\x07")
+  assert.equal(OSC_RESET, "\x1b]111\x07")
+})
+
+test("a fired alert tints until a keypress, then the elsewhere tint comes back", async () => {
+  const t = await terminalSink()
+  t.sink.apply(elsewhere("opencode"))
+  t.sink.fire("opencode_permission")
+  t.sink.dismiss()
+  t.sink.dismiss()
+  assert.deepEqual(t.writes, [oscBackground("#332f48"), oscBackground("#4d4143"), oscBackground("#332f48")])
+})
+
+test("a keypress clears the own tint until the state changes, as the tmux binding does", async () => {
+  const t = await terminalSink()
+  t.sink.apply(own("opencode"))
+  t.sink.dismiss()
+  t.sink.apply(own("opencode"))
+  t.sink.apply(own("opencode_permission"))
+  assert.deepEqual(t.writes, [oscBackground("#433c59"), OSC_RESET, oscBackground("#4d4143")])
+})
+
+test("an elsewhere tint survives a keypress", async () => {
+  const t = await terminalSink()
+  t.sink.apply(elsewhere("opencode_permission"))
+  t.sink.dismiss()
+  assert.deepEqual(t.writes, [oscBackground("#38313d")])
+})
+
+test("a focused terminal gets no alert tint; unknown or blurred focus keeps it", async () => {
+  const t = await terminalSink()
+  t.sink.focus(true)
+  assert.equal(t.sink.fire("opencode"), false)
+  t.sink.focus(false)
+  assert.equal(t.sink.fire("opencode"), true)
+  t.sink.dismiss()
+  t.sink.focus(undefined)
+  assert.equal(t.sink.fire("opencode"), true)
+  assert.deepEqual(t.writes, [oscBackground("#433c59"), OSC_RESET, oscBackground("#433c59")])
+})
+
+test("release restores the terminal background once, and a write failure is contained", async () => {
+  const t = await terminalSink()
+  t.sink.apply(own("opencode"))
+  assert.equal(t.sink.release(), true)
+  assert.equal(t.sink.release(), false)
+  assert.deepEqual(t.writes, [oscBackground("#433c59"), OSC_RESET])
+  const early = await terminalSink()
+  assert.equal(early.sink.release(), true, "nothing written yet: an earlier tint may remain")
+  const broken = await terminalSink({ write: () => { throw new Error("EPIPE") } })
+  assert.equal(broken.sink.apply(own("opencode")), false)
+  assert.equal(broken.sink.release(), false)
+})
+
+test("outside tmux the controller fires and tints through the terminal sink and clears on dismiss", async () => {
+  const t = await terminalSink()
+  const h = harness({ terminal: t.sink, settled: true, realSink: { command: "/opt/notify", env: {}, isExecutable: () => true, spawn: () => { throw new Error("no tmux") } } })
+  h.change()
+  h.emit("session.execution.succeeded", { sessionID: "b" })
+  await settle()
+  h.controller.dismiss()
+  h.controller.terminalFocus(true)
+  h.emit("session.execution.succeeded", { sessionID: "b" })
+  await settle()
+  assert.deepEqual(t.writes, [OSC_RESET, oscBackground("#433c59"), OSC_RESET])
+  h.controller.dispose()
+  assert.deepEqual(t.writes.at(-1), OSC_RESET)
+})
+
+test("terminalTint false builds no terminal sink", () => {
+  const h = harness({ options: { terminalTint: false } })
+  assert.doesNotThrow(() => h.controller.dismiss())
+  assert.doesNotThrow(() => h.controller.terminalFocus(true))
 })

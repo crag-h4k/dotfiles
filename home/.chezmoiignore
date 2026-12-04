@@ -162,7 +162,7 @@ Library/LaunchAgents/io.github.crag-h4k.dotfiles.openviking.plist
 .tmux
 {{ end -}}
 {{/* notify subsystem is needed by the zsh process notifier, tmux integration,
-     Claude hooks, Codex hooks, or the OpenCode V2 notifier bridge. Keep
+     Claude hooks, Codex hooks, or OpenCode V2's attention-tabs alerts. Keep
      this condition aligned with INSTALL_NOTIFY in
      .chezmoiscripts/run_once_after_00-install.sh.tmpl. */}}
 {{ if and
@@ -212,7 +212,7 @@ Library/LaunchAgents/io.github.crag-h4k.dotfiles.openviking.plist
 {{ if not (dig "components" "ai" "codex_hooks" false .) -}}
 .codex/hooks/notify-tmux.sh
 {{ end -}}
-{{/* OpenCode V2 config, native notifier plugin, and managed
+{{/* OpenCode V2 config, the notifier shim helper, and managed
      wrapper install only when ai > opencode is selected.
      opencode.jsonc and cli.json are MERGE-managed via modify_opencode.jsonc.tmpl
      and modify_private_cli.json.tmpl: chezmoi asserts their owned keys and
@@ -222,8 +222,6 @@ Library/LaunchAgents/io.github.crag-h4k.dotfiles.openviking.plist
 .config/opencode/opencode.jsonc
 .config/opencode/cli.json
 .config/opencode/themes/gud-lucent.json
-.config/opencode/plugin/notify.ts
-.config/opencode/plugin/notify-filter.mjs
 .config/opencode/plugin/notify-shim.mjs
 .config/opencode/sync-runtime.sh
 .config/opencode/v2-plugins

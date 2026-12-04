@@ -19,7 +19,7 @@
 CHEZMOI_DIR="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
 SHIM_SRC="${CHEZMOI_DIR}/home/dot_config/notify/executable_opencode-events.sh"
 LIB_SRC="${CHEZMOI_DIR}/home/dot_config/notify/lib.sh"
-PLUGIN_SRC="${CHEZMOI_DIR}/home/dot_config/opencode/plugin/notify.ts"
+SINK_SRC="${CHEZMOI_DIR}/home/dot_config/opencode/v2-plugins/attention-tabs/sink.mjs"
 LAUNCH_SRC="${CHEZMOI_DIR}/home/dot_config/opencode/plugin/notify-shim.mjs"
 CLEAR_SRC="${CHEZMOI_DIR}/home/dot_config/notify/executable_clear-pane.sh"
 NOTIFY_CONF="${CHEZMOI_DIR}/home/dot_tmux/conf.d/notify.conf"
@@ -303,11 +303,11 @@ refute() { if "$@"; then return 1; fi; }
   [[ "$output" == *"stale pane %34"* ]]
 }
 
-@test "plugin keeps detached launch while stale recovery logs without debug" {
+@test "plugins keep detached launch while stale recovery logs without debug" {
   grep -Fq 'detached: true, stdio: "ignore"' "$LAUNCH_SRC"
   grep -Fq 'child.unref()' "$LAUNCH_SRC"
-  grep -Fq 'process.argv.includes("--service")' "$PLUGIN_SRC"
-  grep -Fq 'notificationGroup(event,' "$PLUGIN_SRC"
+  grep -Fq 'detached: true, stdio: "ignore"' "$SINK_SRC"
+  grep -Fq 'run(["fire", group])' "$SINK_SRC"
 
   SHIM_DEBUG=0 PANE_VAL='%34' run_shim fire opencode_permission
   [ "$status" -eq 0 ]
