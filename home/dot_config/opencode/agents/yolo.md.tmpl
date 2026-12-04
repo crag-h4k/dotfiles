@@ -1,10 +1,6 @@
 {{ $p := get .palettes (dig "palette" "dracula" .) -}}
 ---
-description: Run tools without ordinary permission prompts or denials
+description: Run authorized tools without routine approval prompts
 mode: primary
 color: {{ $p.colors.orange | quote }}
-permissions:
-  - action: "*"
-    resource: "*"
-    effect: allow
 ---
