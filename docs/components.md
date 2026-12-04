@@ -352,13 +352,14 @@ before Git writes remains required. Auto is stored as the session's agent,
 but its permission handler needs an attached terminal client. Do not launch
 that client with the global `--auto` flag when using the per-session cycle.
 
-YOLO uses the active palette's orange for a single amber mode accent.
-Its server-side `allow` rule overrides
-ordinary global permission asks and denies, even without an attached terminal.
-It skips the dotfiles confirmation questions for Git writes, commit messages,
-and Terraform apply/destroy. You still answer questions about the task.
-Hard policies and host permissions still apply. Switching back to Build
-restores Build's rules; other sessions and subagents keep their own modes.
+YOLO uses the active palette's orange for a single amber mode accent. Its
+server plugin allows ordinary tool permission requests before a client sees
+them, including when no terminal is attached. Configured denials, hard policies
+and host permissions still apply. For work you've authorized, YOLO skips the
+dotfiles confirmation questions for Git writes, commit messages and Terraform
+apply/destroy. You still decide changes of scope and answer questions about the
+task. Switching back to Build restores Build's rules; other sessions and
+subagents keep their own modes.
 
 `<leader>t` opens the built-in session list. Native session tabs keep OpenCode's
 default ordering; automatic priority sorting is being developed separately.
