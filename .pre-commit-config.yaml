@@ -375,6 +375,13 @@ repos:
         pass_filenames: false
         files: ^(home/dot_config/opencode/modify_private_cli\.json\.tmpl|tests/test_merge_opencode_cli\.py)$
 
+      - id: pytest-merge-openchamber-settings
+        name: pytest openchamber settings.json (modify_private_settings.json.tmpl)
+        entry: uv run --with pytest pytest tests/test_merge_openchamber_settings.py -v
+        language: system
+        pass_filenames: false
+        files: ^(home/(dot_config/openchamber/modify_private_settings\.json\.tmpl|\.chezmoiignore)|tests/test_merge_openchamber_settings\.py)$
+
       - id: pytest-statusline-tokens
         name: pytest statusline (statusline-tokens.py)
         entry: uv run --with pytest pytest tests/test_statusline_tokens.py -v
@@ -389,7 +396,7 @@ repos:
         language: node
         additional_dependencies: ['bats@1.13.0']
         pass_filenames: false
-        files: ^(\.gitignore|config/linters/gitleaks\.toml|\.pre-commit-config\.yaml|home/dot_(gitconfig|config/notify/.*|config/opencode/(plugin/notify\.ts|(?:npm-candidate|executable_sync-runtime)\.sh)|config/nvim/(init\.lua|lua/gitleaks\.lua)|zsh/(aliases|custom/functions/notify-process\.zsh))|home/dot_claude/executable_statusline-command\.sh|home/dot_local/bin/executable_opencode2|scripts/(bats-files|common|confirm-install|install[^/]*|ai-setup-notice|package-plan|package-resolve|neovim-update-lib|neovim-package-lib|plan-neovim-packages|update-neovim-packages)\.(sh|lua)|home/dot_claude/modify_settings\.json\.tmpl|home/dot_codex/modify_private_config\.toml\.tmpl|tests/(pty_run|tmux_client)\.py|tests/test_(confirm_install|install_gate|lib|process|statusline_command|render_modify_shim|package_plan|package_reconcile|package_git_plan|pinned_palette|neovim_package_plan|package_updates|git_externals|git_override|tooling|opencode_events|opencode2_wrapper|ai_setup_notice)\.bats|tests/test_neovim_update\.lua|tests/fixtures/.*)$
+        files: ^(\.gitignore|config/linters/gitleaks\.toml|\.pre-commit-config\.yaml|home/dot_(gitconfig|config/notify/.*|config/opencode/(plugin/notify\.ts|dotfiles-background-service\.tmpl|(?:npm-candidate|executable_sync-runtime)\.sh)|config/nvim/(init\.lua|lua/gitleaks\.lua)|zsh/(aliases|custom/functions/notify-process\.zsh))|home/dot_claude/executable_statusline-command\.sh|home/dot_local/bin/executable_(opencode2|openchamber-local)|scripts/(bats-files|common|confirm-install|install[^/]*|ai-setup-notice|package-plan|package-resolve|neovim-update-lib|neovim-package-lib|plan-neovim-packages|update-neovim-packages)\.(sh|lua)|home/dot_claude/modify_settings\.json\.tmpl|home/dot_codex/modify_private_config\.toml\.tmpl|tests/(pty_run|tmux_client)\.py|tests/test_(confirm_install|install_gate|lib|process|statusline_command|render_modify_shim|package_plan|package_reconcile|package_git_plan|pinned_palette|neovim_package_plan|package_updates|git_externals|git_override|tooling|opencode_events|opencode2_wrapper|ai_setup_notice)\.bats|tests/test_neovim_update\.lua|tests/fixtures/.*)$
 
       - id: bats-tmux-startup
         name: bats (tmux startup config selection)

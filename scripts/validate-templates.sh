@@ -257,8 +257,8 @@ assert_sub "1 6" "" "" "ghostty"         true  false false  false false  false f
 # --- AI submenu whole-token resolution and migration ------------------------
 # Selecting one AI sub-feature enables exactly that one. The retired opencode2
 # token migrates to the canonical OpenCode V2 key.
-assert_ai_only() { # aiSelection expected_on_key
-    local aisel="$1" want_key="$2" out cfgdir key val
+assert_ai_only() { # aiSelection expected_on_key [included_key]
+    local aisel="$1" want_key="$2" included="${3:-}" out cfgdir key val
     cfgdir=$(mktemp -d)
     printf '[data]\n    componentSelection = "5"\n    aiSelection = "%s"\n' "$aisel" >"$cfgdir/chezmoi.toml"
     if ! out=$(chezmoi execute-template --init --source "$REPO_DIR" --config "$cfgdir/chezmoi.toml" <"$CONFIG_TMPL" 2>&1); then
@@ -266,9 +266,9 @@ assert_ai_only() { # aiSelection expected_on_key
         fail=1; rm -rf "$cfgdir"; return
     fi
     rm -rf "$cfgdir"
-    for key in claude_hooks codex_hooks statusline opencode copilot openviking codecompanion; do
+    for key in claude_hooks codex_hooks statusline opencode copilot openviking openchamber codecompanion; do
         val=$(printf '%s\n' "$out" | sed -n "s/^[[:space:]]*${key} = \\(.*\\)\$/\\1/p")
-        if [[ "$key" == "$want_key" ]]; then
+        if [[ "$key" == "$want_key" || "$key" == "$included" ]]; then
             [[ "$val" == true ]] || { echo "validate-templates: ai '$aisel' expected $key=true, got '$val'" >&2; fail=1; }
         else
             [[ "$val" == false ]] || { echo "validate-templates: ai '$aisel' expected $key=false, got '$val' (substring false-match?)" >&2; fail=1; }
@@ -289,6 +289,8 @@ assert_ai_only "4"            "opencode"
 assert_ai_only "5"            "copilot"
 assert_ai_only "6"            "codecompanion"
 assert_ai_only "8"            "openviking"
+assert_ai_only "11"           "openchamber" "opencode"
+assert_ai_only "openchamber"  "openchamber" "opencode"
 # 10 is the workspace setup action on the AI page, never a feature.
 assert_ai_only "4 10"         "opencode"
 
@@ -299,7 +301,7 @@ printf '[data]\ncomponentSelection = "5"\naiSelection = "opencode"\n' >"$cfgdir/
 out=$(chezmoi execute-template --init --source "$REPO_DIR" --config "$cfgdir/chezmoi.toml" <"$CONFIG_TMPL")
 rm -rf "$cfgdir"
 ai_order=$(printf '%s\n' "$out" | sed -n '/^\[data\.components\.ai\]$/,/^\[/s/^[[:space:]]*\([a-z_]*\) = .*$/\1/p' | tr '\n' ' ')
-if [[ "$ai_order" != "opencode openviking statusline claude_hooks codex_hooks copilot codecompanion " ]]; then
+if [[ "$ai_order" != "opencode openviking statusline openchamber claude_hooks codex_hooks copilot codecompanion " ]]; then
     echo "validate-templates: AI sub-feature order changed: $ai_order" >&2
     fail=1
 fi

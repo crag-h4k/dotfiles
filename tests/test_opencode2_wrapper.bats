@@ -227,6 +227,73 @@ arg=--server
 arg=http://127.0.0.1:4096" ]
 }
 
+@test "OpenChamber makes ordinary and resumed TUI launches use the shared service" {
+  local root="${BATS_TEST_DIRNAME}/.." config="$BATS_TEST_TMPDIR/chezmoi.toml"
+  mkdir -p "$HOME/.config/opencode"
+  printf '[data.components.ai]\nopencode = true\nopenchamber = true\n' >"$config"
+  chezmoi execute-template --source "$root" --config "$config" <"$root/home/dot_config/opencode/dotfiles-background-service.tmpl" >"$HOME/.config/opencode/dotfiles-background-service"
+  run chezmoi execute-template --source "$root" --config "$config" <"$root/home/.chezmoiignore"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *$'\n.local/bin/openchamber-local\n'* ]]
+  run env -u OPENCODE2_BACKGROUND_SERVICE "$WRAPPER" -s ses_example
+  [ "$status" -eq 0 ]
+  [ "$output" = "prefix=$PREFIX
+arg=-s
+arg=ses_example" ]
+
+  run env OPENCODE2_BACKGROUND_SERVICE=false "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'arg=--standalone'* ]]
+
+  printf '[data.components.ai]\nopencode = true\n' >"$config"
+  chezmoi execute-template --source "$root" --config "$config" <"$root/home/dot_config/opencode/dotfiles-background-service.tmpl" >"$HOME/.config/opencode/dotfiles-background-service"
+  run chezmoi execute-template --source "$root" --config "$config" <"$root/home/.chezmoiignore"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'\n.local/bin/openchamber-local\n'* ]]
+  run env -u OPENCODE2_BACKGROUND_SERVICE "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'arg=--standalone'* ]]
+}
+
+@test "local web launcher attaches through OpenChamber's shared-service mode" {
+  local web="$HOME/.local/share/openchamber-web/current/bin/openchamber"
+  local launcher="${BATS_TEST_DIRNAME}/../home/dot_local/bin/executable_openchamber-local"
+  local settings="$HOME/.config/openchamber/settings.json"
+  unset OPENCHAMBER_DATA_DIR
+  mkdir -p "${web%/*}" "${settings%/*}"
+  cat >"$WRAPPER" <<'SH'
+#!/bin/sh
+test "$*" = 'service start' && test -z "${OPENCODE_HOST:-}${OPENCODE_PASSWORD:-}"
+SH
+  # Every variable that pins an address or skips the shared lookup is dropped.
+  cat >"$web" <<'SH'
+#!/bin/sh
+set -eu
+test "$*" = 'serve --foreground --host 127.0.0.1 --port 3415'
+test -z "${OPENCODE_HOST:-}${OPENCODE_PORT:-}${OPENCHAMBER_OPENCODE_PORT:-}${OPENCODE_SKIP_START:-}"
+test -z "${OPENCHAMBER_SKIP_OPENCODE_START:-}${OPENCODE_PASSWORD:-}${OPENCODE_SERVER_PASSWORD:-}"
+test "$OPENCODE_BINARY" = "$HOME/.local/bin/opencode2"
+test "$OPENCHAMBER_RELAY_HOST" = off
+SH
+  chmod +x "$web"
+  printf '{"themeId":"x","useGlobalOpenCodeService":true}' >"$settings"
+  run env OPENCODE_HOST=http://example.invalid:1234 OPENCODE_PORT=1234 OPENCODE_SKIP_START=true \
+    OPENCODE_PASSWORD=stale "$launcher" --port 3415
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+
+  # Without shared-service mode OpenChamber would start a second OC2 server.
+  for content in '{"useGlobalOpenCodeService":false}' '[]' ''; do
+    printf '%s' "$content" >"$settings"
+    run "$launcher" --port 3415
+    [ "$status" -ne 0 ]
+  done
+  rm "$settings"
+  run "$launcher" --port 3415
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"shared OC2 service; run chezmoi apply"* ]]
+}
+
 @test "background service opt-in and subcommands stay unchanged" {
   run env OPENCODE2_BACKGROUND_SERVICE=true "$WRAPPER"
   [ "$status" -eq 0 ]

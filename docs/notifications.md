@@ -144,10 +144,11 @@ Two mistakes here fail silently, and both are guarded:
   The shim still validates standalone pane ids against the live tmux server and
   records stale-pane skips even when debug is off.
 
-Interactive `opencode2` launches default to `--standalone`, so the plugin shares
+Without the `openchamber` component, `opencode2` defaults to `--standalone`, so the plugin shares
 the pane you are sitting in. `oc` and the temporary `oc2` alias use that default.
 `oc2bg` explicitly opts into the shared background service and gives up per-pane
-notifications.
+notifications. Selecting `openchamber` makes the normal TUI use the shared
+service too. Use `oc --standalone` for a pane-specific server when needed.
 
 Restart OpenCode after editing the plugin.
 

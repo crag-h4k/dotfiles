@@ -44,7 +44,7 @@ Components to install:
   2) tmux               tmux + plugins (tpm, resurrect, sensible, yank)
   3) Neovim             Neovim, lazy.nvim, language servers, linters
   4) Git                managed config and independent global ignore
-  5) AI tools           OpenCode V2, OpenViking, statusline, hooks, Copilot, CodeCompanion
+  5) AI tools           OpenCode V2, OpenChamber, OpenViking, statusline, hooks, Copilot, CodeCompanion
   6) terminal emulators independent Ghostty and iTerm2 configuration
 
 Setup actions:
@@ -99,6 +99,7 @@ Git is in the default component set. AI and terminal configuration are opt-in.
 | `ai` | `opencode` | OpenCode V2 (`@opencode/cli`) + V2 config + notifier bridge | on when AI is selected | isolated npm prefix, managed wrapper, native permissions, and npm-latest statusline plugin |
 | `ai` | `openviking` | local memory runtime, user services, and starter profiles | off | actual configuration and memory remain unmanaged; optional official OpenCode plugin |
 | `ai` | `statusline` | `~/.claude/settings.json` + `~/.codex/config.toml` (merge) | off | Claude renderer plus a matching selected-palette Codex theme; keeps those files managed when notify hooks are off |
+| `ai` | `openchamber` | `openchamber-local`, the native OpenChamber web UI, and OpenChamber's shared-service setting | off | includes `opencode`; the browser, the desktop app and ordinary terminal share the machine's OC2 service |
 | `ai` | `claude_hooks` | `~/.claude/settings.json` (merge) | off | merges the Claude notify hooks |
 | `ai` | `codex_hooks` | `~/.codex/config.toml` (merge) | off | merges the Codex notify hook + `tui.notifications` |
 | `ai` | `copilot` | GitHub Copilot CLI (`@github/copilot` npm, `prerelease` tag) | off | npm-only channel (no Homebrew/apt); binary into `~/.local`; needs Node 22+ |
@@ -118,6 +119,7 @@ AI tools (enter numbers or keys):
   4) opencode - OpenCode V2 + managed standalone wrapper + tmux notifier
   8) openviking - local memory service + unmanaged starter configs
   3) statusline - Claude token/context statusline + matching Codex theme
+  11) openchamber - localhost web UI for shared terminal sessions (includes opencode)
   1) claude_hooks - Claude settings.json notify hooks
   2) codex_hooks - Codex config.toml notify hook
   5) copilot - GitHub Copilot CLI (npm @github/copilot; pulls in the copilot binary)
@@ -214,7 +216,8 @@ runs it as a subcommand only when that directory is on `PATH`. See
 [git wt](operation.md#git-wt).
 
 The managed `opencode2` wrapper launches interactive sessions with
-`--standalone`. `oc` and the temporary `oc2` alias use that default. `oc2bg`
+`--standalone` unless the `openchamber` component is selected. `oc` and the
+temporary `oc2` alias use that default. `oc2bg`
 explicitly uses the shared background service. The
 notifier plugin runs inside the OpenCode server and its only pane signal is that
 server's own `TMUX_PANE`, fixed at server start. `--standalone` makes the server
@@ -230,15 +233,50 @@ The managed `~/.local/bin/opencode2` wrapper executes the isolated binary at
 prefix. npm owns the CLI version in that isolated prefix. OpenCode's native
 `/update` action sees the same prefix, so it and package mode update the same
 installation. `opencode2 update` and `opencode2 upgrade` add `--method npm`
-unless an explicit method is present before `--`. Interactive launches add
-`--standalone` unless `--standalone`, `--server`, or
-`OPENCODE2_BACKGROUND_SERVICE=true` already chooses the server mode. Other
+unless an explicit method is present before `--`. Explicit `--standalone` and
+`--server` arguments take precedence. `OPENCODE2_BACKGROUND_SERVICE=true` or
+`false` overrides the component's default for that invocation. Other
 subcommands pass through unchanged. The wrapper canonicalizes its paths and
 rejects a prefix whose binary resolves back to the managed wrapper. Except for
 `--version` and `--help`, it also points `TMPDIR` at the agent workspace's
 `tmp/` folder for the whole OpenCode process tree, including every command an
 agent runs, and prunes old files there in the background; see
 [OpenCode temp directory](operation.md#opencode-temp-directory).
+
+With **AI tools → openchamber** selected, package mode also installs the web UI
+on macOS or Debian. Run `openchamber-local` and open <http://127.0.0.1:3000>
+on the same machine. For a different web port use `openchamber-local --port 3100`.
+No Docker, VPN, relay, or home server is needed.
+
+Chezmoi also turns on OpenChamber's shared-service mode in
+`~/.config/openchamber/settings.json`; see
+[OpenChamber settings](operation.md#openchamber-settings). OpenChamber 2.8.0 and
+newer then looks up the OC2 background service the TUI uses instead of starting
+its own `opencode2 serve`. That covers the browser UI and the OpenChamber desktop
+app, which reads the same settings file, so the desktop needs no extra host
+entry. `openchamber-local` refuses to start while that setting is off, because
+OpenChamber would otherwise start a second OC2 server on the same session store.
+
+Open the same project directory in both clients. A session started in `oc`
+can be continued in the browser; a browser session can be resumed from the
+TUI's `/sessions` picker or with `oc -s SESSION_ID`. Both clients use your
+local providers, project files and session store. Previously saved standalone
+sessions in that store are available too. A private `override.zsh` that points
+the TUI at a different server still takes precedence. Ctrl-C stops the web UI
+and leaves the shared OC2 service running. OpenChamber does not follow the
+service to a new address on its own: if the OC2 service restarts on a new port,
+restart `openchamber-local` or relaunch the desktop app so it looks the service
+up again.
+
+Desktop app releases before 2.7.0 cannot use OpenCode V2 2.2.6 or newer through
+their own managed server. They forward the packaged UI's
+`Sec-Fetch-Site: cross-site` header, and OpenCode answers nearly every API call
+with 403, so sessions do not load or resume. Update the desktop app; 2.8.0 or
+newer is needed for the shared service.
+
+The launcher binds only to loopback. On a personal machine where remote access
+is wanted, set a private `OPENCHAMBER_UI_PASSWORD` before starting it and
+configure a tailnet HTTPS proxy separately. Dotfiles never starts that proxy.
 
 On npm 12 and newer, the installer explicitly allows `@opencode/cli`'s
 postinstall script, which replaces the package's placeholder launcher with the

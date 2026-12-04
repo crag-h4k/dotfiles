@@ -94,9 +94,8 @@ alias "calude"="claude"
 # sessions notify the wrong pane. That is not staleness a restart fixes, though
 # it also goes stale once its original pane closes.
 #
-# oc2 is a temporary compatibility alias. oc2bg is the deliberate opt-in to the
-# shared service, and
-# it costs ~864 MB less per pane in exchange for losing per-pane notifications.
+# oc2 is a compatibility alias. oc2bg forces the shared service; selecting
+# OpenChamber also makes it the default. Shared sessions give up per-pane alerts.
 alias "oc"="command opencode2"
 alias "opencode"="command opencode2"
 alias "oc2"="command opencode2"

@@ -448,8 +448,8 @@ seed_git_config() {
   # none, so the 80-column fallback less the prompt) and no 400-character cap.
   gum_calls write | grep -Fq '[--width] [78]'
   gum_calls write | grep -Fq '[--char-limit] [0]'
-  # The AI page gets room for 8 options plus its 2-line header, for Gum 0.14.
-  gum_calls choose | sed -n 2p | grep -Fq '[--height] [12]'
+  # Leave room for all 9 options, the 2-line header, and padding in Gum 0.14.
+  gum_calls choose | sed -n 2p | grep -Fq '[--height] [13]'
   # The page says how to submit and cancel, in the oldest and newest Gum alike.
   [[ "$(cat "$STUBS/header.write.1")" == *'Enter saves'* ]]
   [[ "$(cat "$STUBS/header.write.1")" == *'Ctrl+C'* ]]
@@ -735,21 +735,22 @@ seed_git_config() {
   local expect='    opencode = true
     openviking = true
     statusline = true
+    openchamber = true
     claude_hooks = true
     codex_hooks = true
     copilot = true
     codecompanion = true'
   seed_ai_config
-  render_tty GUM_STUB_AI='claude_hooks codex_hooks statusline opencode copilot openviking codecompanion workspace'
+  render_tty GUM_STUB_AI='claude_hooks codex_hooks statusline opencode copilot openviking openchamber codecompanion workspace'
   [ "$status" -eq 0 ]
   [[ "$output" == *"$expect"* ]]
-  [[ "$output" == *'aiSelection = "opencode openviking statusline claude_hooks codex_hooks copilot codecompanion"'* ]]
+  [[ "$output" == *'aiSelection = "opencode openviking statusline openchamber claude_hooks codex_hooks copilot codecompanion"'* ]]
 
-  # Persisted numbers are tokens, not positions: 1..6 and 8 are the sub-features
+  # Persisted numbers are tokens, not positions: 1..6, 8 and 11 are sub-features
   # whatever the display order, 7 and 9 are retired tokens that migrate to opencode,
   # and 10 is the entry, never a feature.
   seed_ai_config
-  sed -i.bak 's/aiSelection = "opencode"/aiSelection = "1 2 3 4 5 8 6"/' "$CONFIG"
+  sed -i.bak 's/aiSelection = "opencode"/aiSelection = "1 2 3 4 5 8 6 11"/' "$CONFIG"
   render_typed
   [ "$status" -eq 0 ]
   [[ "$output" == *"$expect"* ]]
@@ -788,7 +789,7 @@ seed_git_config() {
   [ "$status" -eq 0 ]
   local keys
   keys=$(gum_calls choose | sed -n 2p | grep -o '\[[a-z_]* - ' | sed -E 's/^\[([a-z_]*) - $/\1/' | tr '\n' ' ')
-  [ "$keys" = "opencode openviking statusline claude_hooks codex_hooks copilot codecompanion workspace " ]
+  [ "$keys" = "opencode openviking statusline openchamber claude_hooks codex_hooks copilot codecompanion workspace " ]
 }
 
 @test "dirs regression: the typed AI menu shows the same order with unchanged numbers" {
@@ -812,7 +813,7 @@ seed_git_config() {
   local typed
   typed=$({ cat "$TTY_LOG" 2>/dev/null; printf '%s\n' "$output"; } | tr -d '\r' | awk '!seen[$0]++')
   menu=$(grep -Eo '^ +[0-9]+\) [a-z_]+ - ' <<<"$typed" | sed -E 's/^ +([0-9]+)\) ([a-z_]+) - $/\1:\2/' | tr '\n' ' ')
-  [ "$menu" = "4:opencode 8:openviking 3:statusline 1:claude_hooks 2:codex_hooks 5:copilot 6:codecompanion 10:workspace " ]
+  [ "$menu" = "4:opencode 8:openviking 3:statusline 11:openchamber 1:claude_hooks 2:codex_hooks 5:copilot 6:codecompanion 10:workspace " ]
   grep -Fq '  now: agent workspace $HOME/agents' <<<"$typed"
 }
 
