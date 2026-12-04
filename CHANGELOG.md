@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.9.0](https://github.com/crag-h4k/dotfiles/compare/v1.8.0...v1.9.0) (2026-12-04)
+
+
+### Features
+
+* **opencode:** add YOLO session mode ([#168](https://github.com/crag-h4k/dotfiles/issues/168)) ([bd69222](https://github.com/crag-h4k/dotfiles/commit/bd69222cf42e45d29af6a42b46b0f7f737e8fad3))
+* **skills:** add dotfiles-compat skill for upstream release checks ([#170](https://github.com/crag-h4k/dotfiles/issues/170)) ([dbfa983](https://github.com/crag-h4k/dotfiles/commit/dbfa983ac036a2710a163cba0d1d2b48bb33d392))
+
+
+### Bug Fixes
+
+* **install:** cover post-bootstrap package resolution with the single approval ([#171](https://github.com/crag-h4k/dotfiles/issues/171)) ([4302de2](https://github.com/crag-h4k/dotfiles/commit/4302de2a0d46b031ad1e814af9a80701039b62dc))
+* **opencode:** auto-approve YOLO asks without overriding denials ([#173](https://github.com/crag-h4k/dotfiles/issues/173)) ([672b31f](https://github.com/crag-h4k/dotfiles/commit/672b31f106520cc9260ab1970a7ae7a736319dc9))
+
 ## [1.8.0](https://github.com/crag-h4k/dotfiles/compare/v1.7.1...v1.8.0) (2026-11-30)
 
 
