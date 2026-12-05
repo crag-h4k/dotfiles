@@ -137,21 +137,66 @@ export function topOther(entries, currentID) {
 const clear = () => ({ key: "clear", args: ["tint", "clear"] })
 
 /**
- * What the tmux sink should show: the tab in view wins, then the strongest other
- * tab that is waiting on you, then nothing. A finished tab elsewhere is not
- * waiting, and with many tabs one is nearly always unread, so counting it would
- * leave every pane tinted with nothing to answer. The key names the state so the
- * caller can apply changes only.
+ * What a sink should show: the tab in view wins, then the strongest other tab
+ * that is waiting on you, then nothing. A finished tab elsewhere is not waiting,
+ * and with many tabs one is nearly always unread, so counting it would leave
+ * every pane tinted with nothing to answer. The key names the state so the
+ * caller can apply changes only. The caller passes only the tabs it owns.
+ *
+ * An elsewhere key also names every tab that is waiting, not only the strongest
+ * one's group. A keypress or click in the pane clears the tint without telling
+ * the plugin, and the caller sends nothing for an unchanged key, so a key made of
+ * the group alone would leave the pane quiet when a second tab, or the same tab a
+ * second time, starts waiting.
  */
 export function sinkState(entries, activeID) {
   const own = entries.find((entry) => entry.sessionID === activeID)
-  const from = (scope, kind) => ({
-    key: `${scope}:${SINK_GROUP[kind]}`,
+  const from = (scope, kind, name = "") => ({
+    key: `${scope}:${SINK_GROUP[kind]}${name}`,
     args: ["tint", scope, SINK_GROUP[kind]],
   })
   if (own && own.rank > 0) return from("own", own.kind)
-  const other = topOther(entries.filter((entry) => entry.kind !== "completion"), activeID)
-  return other ? from("elsewhere", other.kind) : clear()
+  const waiting = entries.filter((entry) => entry.sessionID !== activeID && entry.kind !== "completion" && entry.rank > 0)
+  const other = topOther(waiting, activeID)
+  if (!other) return clear()
+  const names = waiting.map((entry) => `${entry.sessionID}=${entry.kind}`).sort().join(",")
+  return from("elsewhere", other.kind, `:${names}`)
+}
+
+const live = (entry, now, ttlMs) =>
+  Boolean(entry) && typeof entry === "object" && typeof entry.at === "number" && now - entry.at < ttlMs
+
+// A TUI process can host several controllers over its life (setup runs twice at
+// start, and a reload replaces it), so ownership names the process, not the
+// controller. Entries without an owner field name themselves.
+export const ownerFor = (id, entry) => (typeof entry?.owner === "string" ? entry.owner : id)
+
+/**
+ * The TUI that alerts for a session root. On a shared server every TUI receives
+ * every session's events, so the rest must stay quiet: a TUI viewing the root
+ * answers for it, else the live TUI that viewed it last, else none. self is this
+ * TUI's owner id and selfTab its own view, which is newer than anything it has
+ * published. Two TUIs viewing one root both answer; for anyone else the latest
+ * heartbeat wins, so every TUI picks the same one.
+ */
+export function ownerOf(store, root, { now, ttlMs, self, selfTab }) {
+  if (!root) return undefined
+  if (selfTab === root) return self
+  const tuis = store && typeof store === "object" && store.tuis && typeof store.tuis === "object" ? store.tuis : {}
+  let viewer
+  const alive = new Set()
+  for (const [id, entry] of Object.entries(tuis)) {
+    if (!live(entry, now, ttlMs)) continue
+    const owner = ownerFor(id, entry)
+    alive.add(owner)
+    if (owner === self || entry.tab !== root) continue
+    if (!viewer || entry.at > viewer.at || (entry.at === viewer.at && owner < viewer.owner)) viewer = { owner, at: entry.at }
+  }
+  if (viewer) return viewer.owner
+  const last = store?.owners?.[root]?.tui
+  if (typeof last !== "string") return undefined
+  if (last === self) return self
+  return alive.has(last) ? last : undefined
 }
 
 /**

@@ -115,7 +115,7 @@ For each upstream change, name the surface it can touch or say why none.
 | Local plugins | `home/dot_config/opencode/{plugin,plugins,v2-plugins}` | SDK types, events, footer slots, command fields, tool schemas | sections 4.2 and 4.3, then 5 |
 | Package plugins | pins in the server config | auto-update, compiled `dist`, peers | `plugin check`; load lines in the log |
 | Agents and modes | `home/dot_config/opencode/agents`, `plugins/session-workflow` | frontmatter fields added, removed, or renamed (2.4.3 added an optional `name`); primary-agent permission shape; mode-switch events | `opencode2 debug agents`; `test-opencode-session-workflow` |
-| Notifier | `home/dot_config/notify`, `plugin/notify.ts`, attention-tabs sink | event names, process-group reaping, tint races | event presence (4.3); `bats-notify`; isolated tmux |
+| Notifier | `home/dot_config/notify`, attention-tabs (`alerts.mjs`, sink, ownership) | event names, process-group reaping, tint races, cross-TUI event delivery | event presence (4.3); `bats-notify`; isolated tmux |
 | Skills and instructions | `~/.agents/skills`, `AGENTS.md` files | discovery order, `CLAUDE.md` fallback | `rg --files` for `CLAUDE.md` without a sibling `AGENTS.md` in the user's project roots |
 | MCP | `mcp` entries in the server config and overlays | protocol negotiation, transport errors | `opencode2 mcp list`; log scan |
 | Themes | `home/dot_config/opencode/themes`, `.chezmoidata/opencode-theme.yaml` | token set changes | real-module theme test (section 5) |
@@ -188,7 +188,7 @@ head -c 2500 ~/.config/opencode/node_modules/@opencode/plugin/dist/runtime-modul
 Events and footer slots the notifier and footer depend on:
 
 ```sh
-rg -o '"(form|permission|session)\.[a-z_.]+"' home/dot_config/opencode/plugin/notify.ts | sort -u
+rg -o '"(form|permission|session)\.[a-z_.]+"' home/dot_config/opencode/v2-plugins/attention-tabs/alerts.mjs | sort -u
 cd ~/.config/opencode/node_modules
 rg -o -N --no-filename '"(session\.execution\.succeeded|permission\.asked|form\.created)"' @opencode/schema/dist | sort | uniq -c
 rg -o -N --no-filename '"(prompt|home|session)\.footer[a-z.]*"' @opencode/plugin/dist/tui | sort -u
@@ -231,7 +231,7 @@ The focused set as of 2.4.1 (run only what exists):
 ```sh
 prek run --all-files typescript-syntax test-opencode-theme test-opencode-theme-resolve \
   test-opencode-agent-catalog test-opencode-attention-tabs test-opencode-demo \
-  test-opencode-session-workflow test-opencode-notify-filter pytest-merge-opencode \
+  test-opencode-session-workflow pytest-merge-opencode \
   pytest-merge-opencode-cli test-parallel-ai-runtimes
 prek run --all-files bats-notify
 ```

@@ -154,8 +154,9 @@ if [[ -r "$local_override" ]]; then
   source "$local_override" || exit $?
 fi
 
-# Outside tmux the notifier bridge stays silent, so OpenCode's own attention sound
-# is the only sound. Build it from notify.yaml, so the same groups and sound files
+# Outside tmux the notifier shim plays nothing and attention-tabs only tints, so
+# OpenCode's own attention sound is the only sound. Build it from notify.yaml, so
+# the same groups and sound files
 # apply. Interactive launches only (it costs a yq call), and only when nothing has
 # set the CLI config content: a cli.override.json, override.zsh or the caller's
 # own OPENCODE_CLI_CONFIG_CONTENT always wins. Any failure leaves it unset. The
@@ -173,8 +174,11 @@ if [[ "$attention_launch" == true && -z "${TMUX:-}" && -z "${OPENCODE_CLI_CONFIG
   fi
 fi
 
+# Interactive launches attach to the shared background service: one server for
+# every pane, started on first use. OPENCODE2_BACKGROUND_SERVICE=false or an
+# explicit --standalone gives this launch a private server instead.
 if [[ "$interactive" == true && "$explicit_server" == false \
-  && "${OPENCODE2_BACKGROUND_SERVICE:-false}" != true ]]; then
+  && "${OPENCODE2_BACKGROUND_SERVICE:-true}" == false ]]; then
   exec "$binary" --standalone "$@"
 fi
 

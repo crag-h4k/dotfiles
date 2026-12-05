@@ -12,9 +12,9 @@
 #   OWNED  - re-asserted on every apply, so the TUI cannot silently turn off a
 #            dotfiles integration:
 #              "$schema"; attention.notifications / attention.sound = false
-#              (OpenCode's own OS banners and sounds; the tmux notifier in
-#              plugin/notify.ts is the single attention channel: visual,
-#              tmux-only, never popups); keybinds.leader and leader.timeout
+#              (OpenCode's own OS banners and sounds; the attention-tabs plugin
+#              is the single attention channel: tmux alerts and tints, a
+#              terminal tint outside tmux, never popups); keybinds.leader and leader.timeout
 #              (the leader stays on OpenCode's default Ctrl+X, which leaves
 #              Ctrl+G, OpenCode's default for the first message, to Home);
 #              the tab navigation keys (every direction key moves between
@@ -55,8 +55,8 @@
 # chord that no native binding uses; it is seeded without replacing local choices.
 # ./v2-plugins/attention-tabs is a local plugin in the object form, matched by its
 # path like any local entry. Its options are SEEDED per leaf: sort (off) and
-# jumpKey. The other options (toast, banner, tmuxSink, notifierCommand, debounceMs,
-# activeTtlMs) keep their in-plugin defaults so a later default reaches every host.
+# jumpKey. The other options (toast, banner, tmuxSink, terminalTint, notifierCommand,
+# debounceMs, activeTtlMs) keep their in-plugin defaults so a later default reaches every host.
 #
 # ~/.config/opencode/cli.override.json is separate and wins at runtime: the
 # opencode2 wrapper exports it as OPENCODE_CLI_CONFIG_CONTENT. Nested objects
