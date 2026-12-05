@@ -1,19 +1,24 @@
 // ~/.config/opencode/v2-plugins/attention-tabs/controller.mjs
 // The attention-tabs core: ranks tabs, plans sorting, toasts, jumps, the shared
-// active set, and the optional tmux sink. It has no JSX and no Solid, so the
-// plugin harness test drives it with a fake context. tui.tsx supplies the
-// reactivity: it calls signature() inside a memo and changed() from an effect.
+// active set, session ownership, alerts, and the optional tmux and terminal
+// sinks. It has no JSX and no Solid, so the plugin harness test drives it with a
+// fake context. tui.tsx supplies the reactivity: it calls signature() inside a
+// memo and changed() from an effect.
 import { appendFileSync } from "node:fs"
+import { hostname } from "node:os"
+import { ALERT_EVENTS, createAlerts } from "./alerts.mjs"
 import {
   KIND_LABEL,
   familyState,
   livePins,
   nextUrgent,
+  ownerFor,
+  ownerOf,
   planMoves,
   sinkState,
   topOther,
 } from "./rank.mjs"
-import { createSink } from "./sink.mjs"
+import { createSink, createTerminalSink } from "./sink.mjs"
 
 export const DEFAULTS = Object.freeze({
   sort: false,
@@ -21,6 +26,7 @@ export const DEFAULTS = Object.freeze({
   toast: true,
   banner: true,
   tmuxSink: true,
+  terminalTint: true,
   notifierCommand: "~/.config/notify/opencode-events.sh",
   debounceMs: 300,
   activeTtlMs: 15000,
@@ -31,6 +37,8 @@ const STORE_KEY = "attention-tabs.active"
 const JUMP = "attention.jump"
 const PAUSE = "attention.sort.pause"
 const TOAST_MS = 8000
+// Last-viewer records kept in the shared store, newest first.
+const OWNERS_MAX = 200
 // A controller that replaces another (a reload) starts within milliseconds of the old
 // one's release, and the notifier takes about 100 ms per call, so a tint sent in that
 // window can be erased by the old clear. Measured: lost up to 13 of 36 at 0 ms, never
@@ -53,6 +61,7 @@ export function normalizeOptions(raw) {
     toast: flag(options.toast, DEFAULTS.toast),
     banner: flag(options.banner, DEFAULTS.banner),
     tmuxSink: flag(options.tmuxSink, DEFAULTS.tmuxSink),
+    terminalTint: flag(options.terminalTint, DEFAULTS.terminalTint),
     notifierCommand: text(options.notifierCommand, DEFAULTS.notifierCommand),
     debounceMs: Number.isFinite(options.debounceMs) && options.debounceMs >= 0 ? options.debounceMs : DEFAULTS.debounceMs,
     activeTtlMs: Number.isFinite(options.activeTtlMs) && options.activeTtlMs > 0
@@ -71,11 +80,25 @@ export function createController(ctx, rawOptions, deps = {}) {
   const timers = deps.timers ?? { setTimeout, clearTimeout, setInterval, clearInterval }
   const untrack = deps.untrack ?? ((fn) => fn())
   const instanceId = deps.instanceId ?? `${process.pid}.${Math.random().toString(36).slice(2, 8)}`
+  // Ownership outlives a controller: a reload in the same TUI process keeps it.
+  const ownerId = deps.ownerId ?? (deps.instanceId ? deps.instanceId : `${hostname()}:${process.pid}`)
   const sink = !options.tmuxSink
     ? null
     : "sink" in deps
       ? deps.sink
       : createSink({ command: options.notifierCommand, ...deps.sinkDeps })
+  // Built before the functions it calls back into; onReady runs only after the
+  // palette loads, well after setup returns.
+  const terminal = !options.terminalTint
+    ? null
+    : "terminal" in deps
+      ? deps.terminal
+      : createTerminalSink({
+        command: options.notifierCommand,
+        onReady: () => { if (!disposed) untrack(() => applySink(snapshot())) },
+        ...deps.terminalDeps,
+      })
+  const sinks = [sink, terminal].filter(Boolean)
 
   const heartbeatMs = Math.max(250, Math.floor(options.activeTtlMs / 3))
   const pruneMs = options.activeTtlMs * 4
@@ -88,6 +111,7 @@ export function createController(ctx, rawOptions, deps = {}) {
   let paused = false
   let disposed = false
   let published = { tab: undefined, at: 0 }
+  let alerts
 
   const debug = (event, detail = {}) => {
     if (!options.debugLog) return
@@ -152,12 +176,36 @@ export function createController(ctx, rawOptions, deps = {}) {
     void shared
       .update((draft) => {
         if (!draft.tuis || typeof draft.tuis !== "object") draft.tuis = {}
-        draft.tuis[instanceId] = { tab: activeID ?? null, at }
+        if (!draft.owners || typeof draft.owners !== "object") draft.owners = {}
+        draft.tuis[instanceId] = { tab: activeID ?? null, at, owner: ownerId }
+        // The heartbeat refreshes this too, so the latest viewer keeps the record.
+        if (activeID) draft.owners[activeID] = { tui: ownerId, at }
         for (const [id, entry] of Object.entries(draft.tuis)) {
           if (id !== instanceId && !(typeof entry?.at === "number" && at - entry.at < pruneMs)) delete draft.tuis[id]
         }
+        // Drop records whose TUI is gone, and keep only the newest.
+        const present = new Set(Object.entries(draft.tuis).map(([id, entry]) => ownerFor(id, entry)))
+        const kept = new Set(Object.entries(draft.owners)
+          .filter(([, entry]) => present.has(entry?.tui))
+          .sort((a, b) => (Number(b[1].at) || 0) - (Number(a[1].at) || 0))
+          .slice(0, OWNERS_MAX)
+          .map(([root]) => root))
+        for (const root of Object.keys(draft.owners)) if (!kept.has(root)) delete draft.owners[root]
       })
       .catch(() => debug("publish-failed"))
+  }
+
+  // On a shared server every TUI hears every session; only the owner alerts.
+  // Without shared storage there is nothing to compare, so every session counts.
+  function owns(sessionID) {
+    if (!shared) return true
+    const root = ctx.data.session.root(sessionID) ?? sessionID
+    return ownerOf(shared.state, root, {
+      now: now(),
+      ttlMs: options.activeTtlMs,
+      self: ownerId,
+      selfTab: currentRoot(),
+    }) === ownerId
   }
 
   function syncSession(id) {
@@ -196,13 +244,15 @@ export function createController(ctx, rawOptions, deps = {}) {
     const root = ctx.data.session.root(sessionID)
     // The host adds its clickable Open action only for a different root.
     if (!root || root === currentRoot()) return
+    if (!owns(sessionID)) return
     debug("toast", { root, kind })
     ctx.ui.toast.show({ sessionID: root, message, variant: VARIANT[kind], duration: TOAST_MS })
   }
 
   function applySink({ entries, activeID }) {
-    if (!sink) return
-    const state = sinkState(entries, activeID)
+    if (sinks.length === 0) return
+    // Another TUI's session is that TUI's to show; the tab in view is always ours.
+    const state = sinkState(entries.filter((entry) => entry.sessionID === activeID || owns(entry.sessionID)), activeID)
     const wait = settleUntil - now()
     if (state.key !== "clear" && wait > 0) {
       if (settleTimer === undefined) {
@@ -213,7 +263,7 @@ export function createController(ctx, rawOptions, deps = {}) {
       }
       return
     }
-    if (sink.apply(state)) debug("sink", { key: state.key })
+    if (sinks.map((target) => target.apply(state)).some(Boolean)) debug("sink", { key: state.key })
   }
 
   function scheduleSort() {
@@ -345,6 +395,18 @@ export function createController(ctx, rawOptions, deps = {}) {
     on("form.cancelled", (event) => refresh(event.data.sessionID))
     on("session.execution.succeeded", () => changed())
     on("session.viewed", () => changed())
+    // Alerts get their own listeners; the event's type is passed along because
+    // the handler is shared.
+    alerts = createAlerts({
+      getSession: (input) => ctx.client.session.get(input),
+      owns,
+      fire: (group, sessionID) => {
+        debug("fire", { group, root: ctx.data.session.root(sessionID) ?? sessionID })
+        for (const target of sinks) target.fire?.(group)
+      },
+      onError: (error) => debug("alert-failed", { error: String(error) }),
+    })
+    for (const type of [...ALERT_EVENTS, "permission.replied"]) on(type, (event) => alerts.handle({ ...event, type }))
     // The heartbeat keeps this TUI's active-tab entry alive, and re-plans so a
     // tab pinned by an entry that has since expired can finally move.
     heartbeat = timers.setInterval(() => {
@@ -359,21 +421,28 @@ export function createController(ctx, rawOptions, deps = {}) {
       }
       scheduleSort()
     }, heartbeatMs)
-    debug("start", { options: { ...options }, sink: Boolean(sink?.available?.() ?? sink) })
+    debug("start", { options: { ...options }, sink: sinkAvailable() })
+  }
+
+  function sinkAvailable() {
+    return sinks.some((target) => (typeof target.available === "function" ? target.available() : true))
   }
 
   function dispose() {
     if (disposed) return
     disposed = true
     for (const stop of unsubscribe.splice(0)) stop()
+    alerts?.dispose()
     if (sortTimer !== undefined) timers.clearTimeout(sortTimer)
     if (heartbeat !== undefined) timers.clearInterval(heartbeat)
     if (settleTimer !== undefined) timers.clearTimeout(settleTimer)
     sortTimer = heartbeat = settleTimer = undefined
-    // Nothing keeps watching the pane after this, and a keypress cannot clear an
-    // elsewhere tint, so drop whatever tint this TUI left on it.
-    sink?.release?.()
+    // Nothing keeps watching the pane after this, so drop whatever tint this TUI
+    // left on it rather than leave it for the next keypress.
+    for (const target of sinks) target.release?.()
     if (shared) {
+      // Owner records stay: a reload in this process keeps them, and once the
+      // process is gone its records name no live TUI, so nobody alerts for them.
       void shared
         .update((draft) => { if (draft.tuis) delete draft.tuis[instanceId] })
         .catch(() => {})
@@ -394,7 +463,12 @@ export function createController(ctx, rawOptions, deps = {}) {
     jump,
     commands,
     togglePause,
+    owns,
     isPaused: () => paused,
-    sinkAvailable: () => Boolean(sink && (typeof sink.available === "function" ? sink.available() : true)),
+    sinkAvailable,
+    // Terminal sink input from tui.tsx: a keypress clears an alert tint, and the
+    // terminal's focus reports drive its focus gate.
+    dismiss: () => terminal?.dismiss?.(),
+    terminalFocus: (value) => terminal?.focus?.(value),
   }
 }

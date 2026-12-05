@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # ~/.config/notify/opencode-events.sh
 # OpenCode attention shim: flags/clears the tmux pane via the shared notifier.
-# Called by the OpenCode notifier bridge plugin (~/.config/opencode/plugin/notify.ts)
-# and by the OpenCode TUI plugin:
-#   fire [group]          - OpenCode wants attention; the server plugin passes the
-#                           group that matches what it is waiting for (see below).
-#                           Tints the pane and plays the group's sound.
+# Called by the OpenCode attention-tabs TUI plugin (alerts, tints, describe) and
+# by the session-workflow TUI plugin (a failed Auto approval):
+#   fire [group]          - OpenCode wants attention; the TUI that owns the session
+#                           passes the group that matches what it is waiting for
+#                           (see below). Tints the pane and plays the group's sound.
 #   clear [group]         - the pane was re-engaged / a new prompt started. Clears
 #                           the pane's OWN tint; an elsewhere tint (below) stays.
 #   tint own <group>      - the viewed tab's own alert: pane tint plus window pill.
 #                           No focus gate and no sound; the TUI plugin decides.
 #   tint elsewhere <group> - another tab needs attention: store a dimmed tint,
 #                           show it and the pill if the pane has no own tint. Never
-#                           sets @notify, so the keypress clear leaves it alone.
+#                           sets @notify; a keypress or click in the pane drops it.
 #   tint clear            - drop the own AND the elsewhere state and the pill.
 #   describe              - print the group colors, sounds, volumes and the
 #                           elsewhere dim as one line of JSON ({} if the config
@@ -86,9 +86,8 @@ esac
 # is the active pane, window is the session's current window, attached client
 # count, session id, the best client's flags, and the focus-events option.
 #
-# A stale pane is rejected before any work. A long-lived OpenCode background
-# service (opencode2 serve --service) keeps the TMUX/TMUX_PANE it was first
-# started with for as long as it runs, which can be days. After a tmux server
+# A stale pane is rejected before any work. A process that outlives its tmux
+# server keeps the TMUX/TMUX_PANE it was started with. After a tmux server
 # restart those vars are still set but name a pane that no longer exists, so every
 # fire would land nowhere. tmux exits 0 with empty output for a dead target, so
 # compare the resolved pane id rather than the exit status.
@@ -97,7 +96,7 @@ _probe=$(_notify_tmux display-message -p -t "$TMUX_PANE" \
 _pane=${_probe%%|*}
 if [ "$_pane" != "$TMUX_PANE" ]; then
   notify_log_always "stale pane $TMUX_PANE is not on this tmux server; skipping"
-  printf 'notify: stale pane %s, restart the opencode2 background service\n' "$TMUX_PANE" >&2
+  printf 'notify: stale pane %s is not on this tmux server\n' "$TMUX_PANE" >&2
   exit 0
 fi
 

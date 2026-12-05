@@ -123,8 +123,8 @@ arg=2.1.0" ]
 @test "native interactive updater runs at release age 0 over an inherited cooldown" {
   run env -u NPM_CONFIG_MIN_RELEASE_AGE_EXCLUDE TEST_NPM_POLICY=true NPM_CONFIG_MIN_RELEASE_AGE=3 "$WRAPPER"
   [ "$status" -eq 0 ]
-  [[ "$output" == *$'age=0\nexclude=unset\n'* ]]
-  [[ "$output" == *'arg=--standalone'* ]]
+  [[ "$output" == *$'age=0\nexclude=unset'* ]]
+  [[ "$output" != *'arg='* ]]
 }
 
 @test "wrapper sets release age 0 when none is inherited" {
@@ -201,17 +201,34 @@ arg=two words
 arg=--standalone" ]
 }
 
-@test "interactive launches default to standalone mode" {
+@test "interactive launches default to the shared background service" {
   run "$WRAPPER"
   [ "$status" -eq 0 ]
-  [ "$output" = "prefix=$PREFIX
-arg=--standalone" ]
+  [ "$output" = "prefix=$PREFIX" ]
 
   run "$WRAPPER" "$HOME/project"
   [ "$status" -eq 0 ]
   [ "$output" = "prefix=$PREFIX
+arg=$HOME/project" ]
+}
+
+@test "OPENCODE2_BACKGROUND_SERVICE=false opts a launch into a private server" {
+  run env OPENCODE2_BACKGROUND_SERVICE=false "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ "$output" = "prefix=$PREFIX
+arg=--standalone" ]
+
+  run env OPENCODE2_BACKGROUND_SERVICE=false "$WRAPPER" "$HOME/project"
+  [ "$status" -eq 0 ]
+  [ "$output" = "prefix=$PREFIX
 arg=--standalone
 arg=$HOME/project" ]
+
+  run env OPENCODE2_BACKGROUND_SERVICE=false "$WRAPPER" --server http://127.0.0.1:4096
+  [ "$status" -eq 0 ]
+  [ "$output" = "prefix=$PREFIX
+arg=--server
+arg=http://127.0.0.1:4096" ]
 }
 
 @test "explicit server modes are not rewritten" {
@@ -227,10 +244,16 @@ arg=--server
 arg=http://127.0.0.1:4096" ]
 }
 
-@test "background service opt-in and subcommands stay unchanged" {
+@test "background service variable and subcommands stay unchanged" {
   run env OPENCODE2_BACKGROUND_SERVICE=true "$WRAPPER"
   [ "$status" -eq 0 ]
   [ "$output" = "prefix=$PREFIX" ]
+
+  run env OPENCODE2_BACKGROUND_SERVICE=false "$WRAPPER" service status
+  [ "$status" -eq 0 ]
+  [ "$output" = "prefix=$PREFIX
+arg=service
+arg=status" ]
 
   run "$WRAPPER" service status
   [ "$status" -eq 0 ]
@@ -366,7 +389,7 @@ print(v)' "${@:2}"
   # No popups: the wrapper must not turn system notifications on.
   [[ "$cli" != *notifications* ]]
   # The launch itself is unchanged.
-  [[ "$output" == *"arg=--standalone"* ]]
+  [[ "$output" != *"arg="* ]]
 }
 
 @test "an empty sound in notify.yaml becomes the shipped silence file" {
@@ -415,7 +438,7 @@ print(v)' "${@:2}"
   run env -u TMUX -u OPENCODE_CLI_CONFIG_CONTENT _NOTIFY_YQ_READY=1 _NOTIFY_YQ= "$WRAPPER"
   [ "$status" -eq 0 ]
   [ -z "$(cli_json "$output")" ]
-  [[ "$output" == *"arg=--standalone"* ]]
+  [[ "$output" != *"arg="* ]]
 }
 
 @test "the wrapper exports nothing when notify.yaml is missing" {
@@ -596,7 +619,7 @@ age() { # age <path>...: set an mtime well past the default 7 days, without foll
   [ -d "$HOME/agents/tmp" ]
   [ "$(mode_of "$HOME/agents/tmp")" = 700 ]
   [[ "$output" != *'opencode2:'* ]]
-  [[ "$output" == *'arg=--standalone'* ]]
+  [[ "$output" != *'arg='* ]]
 }
 
 @test "agent tmp: servers, runs, and updates inherit it; version and help probes do not" {
