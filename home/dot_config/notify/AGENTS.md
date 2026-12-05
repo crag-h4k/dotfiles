@@ -30,11 +30,14 @@ shared subsystem used by process detection, tmux, and AI attention hooks.
   OpenCode server alerts one pane, not all of them; there is no server-side
   OpenCode notifier. An elsewhere
   tint (another tab is waiting on a permission, question, or error) lives in `@notify_elsewhere_bg` and
-  `@notify_elsewhere_accent` and never sets `@notify`, because the keypress
-  binding clears a pane only when `@notify` is set. An own tint supersedes it, and
-  `notify_clear` clears only the own tint and puts the elsewhere one back. Claude,
-  Codex, and zsh never set either option, so their clear is unchanged. Do not
-  make a tint verb play sound or apply the focus gate: the plugin decides.
+  `@notify_elsewhere_accent` and never sets `@notify`. The keypress and click
+  bindings fire when either option is set and run `clear-pane.sh`, which calls
+  `notify_tint_clear` and drops both: the pane clears on engagement even though
+  the tab that caused the tint was not answered. An own tint supersedes it, and
+  `notify_clear` alone, which the `clear` verb uses, clears only the own tint and
+  puts the elsewhere one back. Claude, Codex, and zsh never set either option, so
+  their clear is unchanged. Do not make a tint verb play sound or apply the focus
+  gate: the plugin decides.
 - AI binaries belong to their integration hooks and are excluded from process
   detection. Permission/questions, completion, and user input must keep their
   intended event semantics across Claude, Codex, and OpenCode.

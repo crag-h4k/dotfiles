@@ -142,16 +142,25 @@ const clear = () => ({ key: "clear", args: ["tint", "clear"] })
  * and with many tabs one is nearly always unread, so counting it would leave
  * every pane tinted with nothing to answer. The key names the state so the
  * caller can apply changes only. The caller passes only the tabs it owns.
+ *
+ * An elsewhere key also names every tab that is waiting, not only the strongest
+ * one's group. A keypress or click in the pane clears the tint without telling
+ * the plugin, and the caller sends nothing for an unchanged key, so a key made of
+ * the group alone would leave the pane quiet when a second tab, or the same tab a
+ * second time, starts waiting.
  */
 export function sinkState(entries, activeID) {
   const own = entries.find((entry) => entry.sessionID === activeID)
-  const from = (scope, kind) => ({
-    key: `${scope}:${SINK_GROUP[kind]}`,
+  const from = (scope, kind, name = "") => ({
+    key: `${scope}:${SINK_GROUP[kind]}${name}`,
     args: ["tint", scope, SINK_GROUP[kind]],
   })
   if (own && own.rank > 0) return from("own", own.kind)
-  const other = topOther(entries.filter((entry) => entry.kind !== "completion"), activeID)
-  return other ? from("elsewhere", other.kind) : clear()
+  const waiting = entries.filter((entry) => entry.sessionID !== activeID && entry.kind !== "completion" && entry.rank > 0)
+  const other = topOther(waiting, activeID)
+  if (!other) return clear()
+  const names = waiting.map((entry) => `${entry.sessionID}=${entry.kind}`).sort().join(",")
+  return from("elsewhere", other.kind, `:${names}`)
 }
 
 const live = (entry, now, ttlMs) =>

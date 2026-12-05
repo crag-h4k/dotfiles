@@ -12,7 +12,7 @@
 #                           No focus gate and no sound; the TUI plugin decides.
 #   tint elsewhere <group> - another tab needs attention: store a dimmed tint,
 #                           show it and the pill if the pane has no own tint. Never
-#                           sets @notify, so the keypress clear leaves it alone.
+#                           sets @notify; a keypress or click in the pane drops it.
 #   tint clear            - drop the own AND the elsewhere state and the pill.
 #   describe              - print the group colors, sounds, volumes and the
 #                           elsewhere dim as one line of JSON ({} if the config

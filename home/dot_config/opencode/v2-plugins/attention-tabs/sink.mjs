@@ -31,7 +31,7 @@ const inTmux = (env) => Boolean(env.TMUX && env.TMUX_PANE)
  * command: notifier path, a leading ~ expands. env must hold TMUX and TMUX_PANE.
  * apply({ key, args }) runs `command ...args` once per change of key, and the
  * first state is always sent, even "clear": an earlier process in this pane may
- * have left a tint behind, and an elsewhere tint is not cleared by a keypress.
+ * have left a tint behind that nothing else would remove before the next keypress.
  * fire(group) runs the notifier's `fire` verb, which tints and plays the group's
  * sound behind the notifier's focus gate. release() drops the tint when the TUI
  * goes away. The child is detached with its output ignored and is never awaited:
@@ -79,6 +79,37 @@ export function createSink({
       last = "clear"
       return true
     },
+  }
+}
+
+/**
+ * Calls onPress for every mouse press or release that reaches `root`, the
+ * renderer's root renderable. Mouse events bubble from the clicked renderable up
+ * to it, so this sees a click anywhere that no handler stopped. Scrolling and
+ * movement do not count. It wraps the root's processMouseEvent instead of setting
+ * a listener, so a listener the host already put on the root keeps working, and
+ * it never stops or changes an event. Returns a function that detaches it.
+ */
+export function watchMouse(root, onPress) {
+  const original = root?.processMouseEvent
+  if (typeof original !== "function") return () => {}
+  const own = Object.hasOwn(root, "processMouseEvent")
+  let live = true
+  const wrapped = function (event) {
+    if (live && (event?.type === "down" || event?.type === "up")) {
+      try {
+        onPress()
+      } catch {}
+    }
+    return original.call(this, event)
+  }
+  root.processMouseEvent = wrapped
+  return () => {
+    live = false
+    // Something wrapped it after us: leave theirs alone, ours is now a pass-through.
+    if (root.processMouseEvent !== wrapped) return
+    if (own) root.processMouseEvent = original
+    else delete root.processMouseEvent
   }
 }
 
@@ -133,10 +164,13 @@ function describeWith(spawn) {
  * OSC 11 sets its default background and OSC 111 restores the configured one. It
  * shows through because the OpenCode theme draws a transparent background.
  *
- * It mirrors the tmux rules. apply() takes the same states as the tmux sink. An
- * own tint and a fired alert clear on the next keypress (dismiss); an elsewhere
- * tint does not. fire() skips the tint while the terminal reports focus, as the
- * notifier's focus gate does; unknown focus keeps the tint. Sound is not played
+ * It mirrors the tmux rules. apply() takes the same states as the tmux sink. Every
+ * tint, an own one, an elsewhere one and a fired alert, clears on the next keypress
+ * or mouse press (dismiss), whether or not the tab that caused it was answered. It
+ * stays clear until the state changes to something else, so a dismissal is not
+ * undone by the next update of the same state. fire() skips the tint while the
+ * terminal reports focus, as the notifier's focus gate does; unknown focus keeps
+ * the tint. Sound is not played
  * here: OpenCode's native attention sound owns it outside tmux. onReady runs
  * once the palette has loaded, so the caller can apply the current state.
  */
@@ -174,7 +208,8 @@ export function createTerminalSink({
 
   function color() {
     if (alert) return palette.own[alert]
-    if (base.scope === "own" && dismissed !== base.key) return palette.own[base.group]
+    if (dismissed === base.key) return undefined
+    if (base.scope === "own") return palette.own[base.group]
     if (base.scope === "elsewhere") return palette.elsewhere[base.group]
     return undefined
   }
@@ -197,7 +232,10 @@ export function createTerminalSink({
     apply(state) {
       if (!state) return false
       const [, scope = "clear", group] = Array.isArray(state.args) ? state.args : []
-      if (state.key !== base.key) base = { key: state.key, scope, group }
+      if (state.key !== base.key) {
+        base = { key: state.key, scope, group }
+        dismissed = undefined
+      }
       return render()
     },
     fire(group) {
@@ -208,7 +246,7 @@ export function createTerminalSink({
     },
     dismiss() {
       alert = undefined
-      if (base.scope === "own") dismissed = base.key
+      if (base.scope !== "clear") dismissed = base.key
       return render()
     },
     focus(value) {

@@ -437,8 +437,8 @@ export function createController(ctx, rawOptions, deps = {}) {
     if (heartbeat !== undefined) timers.clearInterval(heartbeat)
     if (settleTimer !== undefined) timers.clearTimeout(settleTimer)
     sortTimer = heartbeat = settleTimer = undefined
-    // Nothing keeps watching the pane after this, and a keypress cannot clear an
-    // elsewhere tint, so drop whatever tint this TUI left on it.
+    // Nothing keeps watching the pane after this, so drop whatever tint this TUI
+    // left on it rather than leave it for the next keypress.
     for (const target of sinks) target.release?.()
     if (shared) {
       // Owner records stay: a reload in this process keeps them, and once the

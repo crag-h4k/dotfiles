@@ -68,6 +68,17 @@ binding_block() {
   [[ "$wheel_down" != *"clear-pane"* ]]
 }
 
+@test "keypress and click clear a pane flagged by @notify or by an elsewhere tint" {
+  local key left right
+  key=$(grep -A3 '^bind-key -n -T root Any' "$NOTIFY_CONF")
+  left=$(binding_block root MouseDown1Pane)
+  right=$(binding_block root MouseDown3Pane)
+  for block in "$key" "$left" "$right"; do
+    [[ "$block" == *"@notify_elsewhere_bg"* ]]
+    [[ "$block" == *"clear-pane"* ]]
+  done
+}
+
 @test "the flag clears on a click but not on a drag" {
   # Left- and right-click clear; the drag override was removed (tmux default),
   # so dragging never clears - a MouseDown already precedes any drag.

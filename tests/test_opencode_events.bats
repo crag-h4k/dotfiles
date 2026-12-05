@@ -824,27 +824,42 @@ type_key() {
   sleep 0.6
 }
 
-@test "real tmux: a keypress leaves an elsewhere-only tint alone" {
+@test "real tmux: a keypress clears an elsewhere-only tint, answered or not" {
   attach_keyed_client
   SHIM_CONFIG="$SOUND_CONFIG" run_shim_real "$ACTIVE_PANE" tint elsewhere opencode_permission
-  type_key
   [ "$(pane_style "$ACTIVE_PANE")" = "bg=$DIM_PERMISSION" ]
-  [ "$(opt "$ACTIVE_PANE" @notify_elsewhere_bg)" = "$DIM_PERMISSION" ]
-  [ "$(opt "$ACTIVE_PANE" @notify_window)" = 1 ]
-  [ "$(opt "$ACTIVE_PANE" @notify_window_accent)" = "#ef9f76" ]
+  [ -z "$(opt "$ACTIVE_PANE" @notify)" ]
+  type_key
+  [ -z "$(opt "$ACTIVE_PANE" @notify_elsewhere_bg)" ]
+  [ -z "$(opt "$ACTIVE_PANE" @notify_elsewhere_accent)" ]
+  [ -z "$(pane_style "$ACTIVE_PANE")" ]
+  [ -z "$(pane_active_style "$ACTIVE_PANE")" ]
+  [ -z "$(opt "$ACTIVE_PANE" @notify_window)" ]
+  [ -z "$(opt "$ACTIVE_PANE" @notify_window_accent)" ]
+  grep -q "clear pane=${ACTIVE_PANE} via key" "$LOG_FILE"
 }
 
-@test "real tmux: a keypress clears the own tint and falls back to the elsewhere one" {
+@test "real tmux: a keypress clears the own tint and the elsewhere one together" {
   attach_keyed_client
   SHIM_CONFIG="$SOUND_CONFIG" run_shim_real "$ACTIVE_PANE" tint elsewhere opencode_permission
   SHIM_CONFIG="$SOUND_CONFIG" run_shim_real "$ACTIVE_PANE" tint own opencode
   [ "$(pane_style "$ACTIVE_PANE")" = "bg=#424c68" ]
   type_key
   [ -z "$(opt "$ACTIVE_PANE" @notify)" ]
-  [ "$(pane_style "$ACTIVE_PANE")" = "bg=$DIM_PERMISSION" ]
-  [ "$(pane_active_style "$ACTIVE_PANE")" = "bg=$DIM_PERMISSION" ]
+  [ -z "$(opt "$ACTIVE_PANE" @notify_elsewhere_bg)" ]
+  [ -z "$(pane_style "$ACTIVE_PANE")" ]
+  [ -z "$(pane_active_style "$ACTIVE_PANE")" ]
+  [ -z "$(opt "$ACTIVE_PANE" @notify_window)" ]
+}
+
+@test "real tmux: a tint that arrives after a keypress cleared an elsewhere one shows again" {
+  attach_keyed_client
+  SHIM_CONFIG="$SOUND_CONFIG" run_shim_real "$ACTIVE_PANE" tint elsewhere opencode_permission
+  type_key
+  [ -z "$(pane_style "$ACTIVE_PANE")" ]
+  SHIM_CONFIG="$SOUND_CONFIG" run_shim_real "$ACTIVE_PANE" tint elsewhere opencode_question
+  [ "$(pane_style "$ACTIVE_PANE")" = "bg=$DIM_QUESTION" ]
   [ "$(opt "$ACTIVE_PANE" @notify_window)" = 1 ]
-  [ "$(opt "$ACTIVE_PANE" @notify_window_accent)" = "#ef9f76" ]
 }
 
 @test "real tmux: a keypress clears an own-only tint completely, as before" {

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test, { after } from "node:test"
 import { DEFAULTS, SINK_SETTLE_MS, createController, normalizeOptions } from "../home/dot_config/opencode/v2-plugins/attention-tabs/controller.mjs"
-import { OSC_RESET, createSink, createTerminalSink, oscBackground, parsePalette, resolveCommand } from "../home/dot_config/opencode/v2-plugins/attention-tabs/sink.mjs"
+import { OSC_RESET, createSink, createTerminalSink, oscBackground, parsePalette, resolveCommand, watchMouse } from "../home/dot_config/opencode/v2-plugins/attention-tabs/sink.mjs"
 import { alertGroup } from "../home/dot_config/opencode/v2-plugins/attention-tabs/alerts.mjs"
 
 const PLUGIN = new URL("../home/dot_config/opencode/v2-plugins/attention-tabs/", import.meta.url)
@@ -709,6 +709,24 @@ test("the sink follows the derived state and applies only changes", () => {
   assert.deepEqual(h.calls.sink.at(-1), "tint:clear")
 })
 
+test("a second tab that starts waiting tints the pane again after the first tint was cleared by a keypress", () => {
+  const h = harness({ settled: true })
+  h.state.forms.c = 1
+  h.change()
+  // A keypress or click in the pane clears the tint outside the plugin, which is not told.
+  h.change()
+  assert.deepEqual(h.calls.sink, ["tint:elsewhere:opencode_question"], "an unchanged state is not resent")
+  h.state.forms.b = 1
+  h.change()
+  assert.deepEqual(h.calls.sink, ["tint:elsewhere:opencode_question", "tint:elsewhere:opencode_question"])
+  h.state.forms.b = 0
+  h.state.forms.c = 0
+  h.change()
+  h.state.forms.c = 1
+  h.change()
+  assert.deepEqual(h.calls.sink.slice(-2), ["tint:clear", "tint:elsewhere:opencode_question"])
+})
+
 test("another tab that only finished leaves the pane untinted, and the tab still ranks", () => {
   const h = harness({ options: SORT, settled: true })
   h.set("c", { unread: "activity" })
@@ -987,6 +1005,77 @@ test("the entry feeds terminal keypresses and focus to the controller and remove
   assert.match(source, /off\?\.\("blur", onBlur\)/)
 })
 
+test("the entry dismisses on a mouse press anywhere and detaches on dispose", () => {
+  const source = read("tui.tsx")
+  assert.match(source, /watchMouse\(renderer\.root, onKey\)/)
+  assert.match(source, /stopMouse\(\)/)
+})
+
+function fakeRoot(extra = {}) {
+  const handled = []
+  const root = {
+    ...extra,
+    processMouseEvent(event) { handled.push(event.type) },
+  }
+  return { root, handled }
+}
+
+test("watchMouse calls back for presses and releases, not for movement or scrolling, and passes every event on", () => {
+  const { root, handled } = fakeRoot()
+  let calls = 0
+  watchMouse(root, () => { calls += 1 })
+  for (const type of ["down", "up", "move", "drag", "scroll", "over"]) root.processMouseEvent({ type })
+  assert.equal(calls, 2)
+  assert.deepEqual(handled, ["down", "up", "move", "drag", "scroll", "over"])
+})
+
+test("watchMouse keeps the root's own handling and restores it when detached", () => {
+  const { root, handled } = fakeRoot()
+  const original = root.processMouseEvent
+  const detach = watchMouse(root, () => {})
+  assert.notEqual(root.processMouseEvent, original)
+  detach()
+  assert.equal(root.processMouseEvent, original)
+  root.processMouseEvent({ type: "down" })
+  assert.deepEqual(handled, ["down"])
+})
+
+test("watchMouse on an inherited method falls back to the prototype when detached", () => {
+  const handled = []
+  class Root { processMouseEvent(event) { handled.push(event.type) } }
+  const root = new Root()
+  const detach = watchMouse(root, () => {})
+  assert.equal(Object.hasOwn(root, "processMouseEvent"), true)
+  detach()
+  assert.equal(Object.hasOwn(root, "processMouseEvent"), false)
+  root.processMouseEvent({ type: "down" })
+  assert.deepEqual(handled, ["down"])
+})
+
+test("watchMouse goes quiet but leaves a later wrapper in place", () => {
+  const { root, handled } = fakeRoot()
+  let calls = 0
+  const detach = watchMouse(root, () => { calls += 1 })
+  const ours = root.processMouseEvent
+  const theirs = function (event) { return ours.call(this, event) }
+  root.processMouseEvent = theirs
+  detach()
+  assert.equal(root.processMouseEvent, theirs)
+  root.processMouseEvent({ type: "down" })
+  assert.equal(calls, 0)
+  assert.deepEqual(handled, ["down"])
+})
+
+test("watchMouse survives a throwing callback and a root with no mouse handling", () => {
+  const { root, handled } = fakeRoot()
+  watchMouse(root, () => { throw new Error("boom") })
+  assert.doesNotThrow(() => root.processMouseEvent({ type: "up" }))
+  assert.deepEqual(handled, ["up"])
+  for (const bad of [undefined, null, {}, { processMouseEvent: 1 }]) {
+    assert.equal(typeof watchMouse(bad, () => {}), "function")
+  }
+})
+
 // ---- alerts -------------------------------------------------------------------------------
 
 const settle = async (rounds = 4) => {
@@ -1222,13 +1311,13 @@ test("states map to OSC 11 colors, apply only changes, and the first clear is se
   assert.equal(OSC_RESET, "\x1b]111\x07")
 })
 
-test("a fired alert tints until a keypress, then the elsewhere tint comes back", async () => {
+test("a fired alert and the elsewhere tint under it both clear on a keypress", async () => {
   const t = await terminalSink()
   t.sink.apply(elsewhere("opencode"))
   t.sink.fire("opencode_permission")
   t.sink.dismiss()
   t.sink.dismiss()
-  assert.deepEqual(t.writes, [oscBackground("#332f48"), oscBackground("#4d4143"), oscBackground("#332f48")])
+  assert.deepEqual(t.writes, [oscBackground("#332f48"), oscBackground("#4d4143"), OSC_RESET])
 })
 
 test("a keypress clears the own tint until the state changes, as the tmux binding does", async () => {
@@ -1240,11 +1329,37 @@ test("a keypress clears the own tint until the state changes, as the tmux bindin
   assert.deepEqual(t.writes, [oscBackground("#433c59"), OSC_RESET, oscBackground("#4d4143")])
 })
 
-test("an elsewhere tint survives a keypress", async () => {
+test("a keypress clears an elsewhere tint whether or not its tab was answered", async () => {
   const t = await terminalSink()
   t.sink.apply(elsewhere("opencode_permission"))
   t.sink.dismiss()
-  assert.deepEqual(t.writes, [oscBackground("#38313d")])
+  t.sink.apply(elsewhere("opencode_permission"))
+  t.sink.dismiss()
+  assert.deepEqual(t.writes, [oscBackground("#38313d"), OSC_RESET])
+  t.sink.apply(elsewhere("opencode"))
+  assert.deepEqual(t.writes.slice(2), [oscBackground("#332f48")])
+})
+
+test("a state that comes back after something else tints again even if an earlier one was dismissed", async () => {
+  const t = await terminalSink()
+  t.sink.apply(own("opencode"))
+  t.sink.dismiss()
+  t.sink.apply(CLEAR)
+  t.sink.apply(own("opencode"))
+  t.sink.dismiss()
+  t.sink.apply(elsewhere("opencode_permission"))
+  t.sink.apply(own("opencode"))
+  assert.deepEqual(t.writes, [
+    oscBackground("#433c59"), OSC_RESET, oscBackground("#433c59"), OSC_RESET,
+    oscBackground("#38313d"), oscBackground("#433c59"),
+  ])
+})
+
+test("a keypress with nothing tinted writes nothing", async () => {
+  const t = await terminalSink()
+  t.sink.apply(CLEAR)
+  t.sink.dismiss()
+  assert.deepEqual(t.writes, [OSC_RESET])
 })
 
 test("a focused terminal gets no alert tint; unknown or blurred focus keeps it", async () => {

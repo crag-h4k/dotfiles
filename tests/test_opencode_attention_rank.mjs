@@ -190,12 +190,12 @@ test("sink state: the tab in view wins, otherwise the strongest other tab, other
   assert.deepEqual(sinkState(permission, "a"), { key: "own:opencode_permission", args: ["tint", "own", "opencode_permission"] })
   assert.deepEqual(sinkState(permission, "b"), { key: "own:opencode_question", args: ["tint", "own", "opencode_question"] })
   const elsewhere = [tab("a"), tab("b", 3, 2), tab("c", 2, 3)]
-  assert.deepEqual(sinkState(elsewhere, "a"), { key: "elsewhere:opencode_question", args: ["tint", "elsewhere", "opencode_question"] })
+  assert.deepEqual(sinkState(elsewhere, "a"), { key: "elsewhere:opencode_question:b=question", args: ["tint", "elsewhere", "opencode_question"] })
   assert.deepEqual(sinkState([tab("a", 2, 1)], "a"), { key: "own:opencode", args: ["tint", "own", "opencode"] })
   assert.deepEqual(sinkState([tab("a", 4, 1, "error")], "a").args, ["tint", "own", "opencode_permission"])
   assert.deepEqual(sinkState([tab("a"), tab("b")], "a"), { key: "clear", args: ["tint", "clear"] })
   assert.deepEqual(sinkState([], undefined), { key: "clear", args: ["tint", "clear"] })
-  assert.deepEqual(sinkState([tab("p", 4, 1)], undefined), { key: "elsewhere:opencode_permission", args: ["tint", "elsewhere", "opencode_permission"] })
+  assert.deepEqual(sinkState([tab("p", 4, 1)], undefined), { key: "elsewhere:opencode_permission:p=permission", args: ["tint", "elsewhere", "opencode_permission"] })
 })
 
 test("sink state: a finished tab elsewhere never tints the pane, a blocked one still does", () => {
@@ -205,10 +205,29 @@ test("sink state: a finished tab elsewhere never tints the pane, a blocked one s
   assert.deepEqual(sinkState([tab("a"), tab("c", 2, 3), tab("d", 2, 4)], "a"), clear)
   assert.deepEqual(
     sinkState([tab("a"), tab("c", 2, 3), tab("q", 3, 9)], "a"),
-    { key: "elsewhere:opencode_question", args: ["tint", "elsewhere", "opencode_question"] },
+    { key: "elsewhere:opencode_question:q=question", args: ["tint", "elsewhere", "opencode_question"] },
   )
   // The tab in view keeps its own completion tint; a keypress clears that one.
   assert.deepEqual(sinkState([tab("a", 2, 1), tab("c", 2, 3)], "a"), { key: "own:opencode", args: ["tint", "own", "opencode"] })
+})
+
+test("sink state: an elsewhere key changes when another tab starts waiting, so a cleared pane tints again", () => {
+  const one = sinkState([tab("a"), tab("p", 4, 1)], "a")
+  const two = sinkState([tab("a"), tab("p", 4, 1), tab("q", 4, 5)], "a")
+  assert.notEqual(two.key, one.key)
+  assert.deepEqual(two.args, one.args, "same group, so only the key tells them apart")
+  assert.equal(sinkState([tab("a"), tab("p", 4, 1), tab("q", 3, 5)], "a").args[2], "opencode_permission")
+  assert.notEqual(
+    sinkState([tab("a"), tab("p", 4, 1), tab("q", 3, 5)], "a").key,
+    sinkState([tab("a"), tab("p", 4, 1)], "a").key,
+  )
+})
+
+test("sink state: an elsewhere key ignores tab order, wait times, finished tabs and the tab in view", () => {
+  const base = sinkState([tab("a"), tab("p", 4, 1), tab("q", 3, 5)], "a").key
+  assert.equal(sinkState([tab("q", 3, 99), tab("a"), tab("p", 4, 7)], "a").key, base)
+  assert.equal(sinkState([tab("a"), tab("p", 4, 1), tab("q", 3, 5), tab("c", 2, 3)], "a").key, base)
+  assert.equal(sinkState([tab("z"), tab("p", 4, 1), tab("q", 3, 5)], "z").key, base)
 })
 
 test("live pins are every other TUI's active tab until the entry expires", () => {

@@ -305,14 +305,16 @@ notify_fire() {
 
 # --- Own and elsewhere tints (driven by the OpenCode TUI plugin) -----------------
 # A pane can hold two independent states. The OWN tint is the viewed tab's own
-# alert: the full group color, with @notify set, which is the flag the keypress
-# binding tests before it clears. The ELSEWHERE tint means a different tab in this
-# pane's OpenCode needs attention: a dimmed group color kept in
-# @notify_elsewhere_bg/@notify_elsewhere_accent and shown on the window-tab pill.
-# It never sets @notify, so a keypress, which clears only a pane whose @notify is
-# set, cannot drop it. notify_clear re-applies it after an own clear. Claude,
-# Codex and the zsh notifier never set either elsewhere option, so for them
-# notify_clear is unchanged.
+# alert: the full group color, with @notify set. The ELSEWHERE tint means a
+# different tab in this pane's OpenCode needs attention: a dimmed group color kept
+# in @notify_elsewhere_bg/@notify_elsewhere_accent and shown on the window-tab pill.
+# It never sets @notify. The keypress and click bindings in notify.conf fire when
+# either @notify or @notify_elsewhere_bg is set and clear the pane with
+# notify_tint_clear, so engaging the pane drops both, whether or not the tab that
+# caused them has been answered. notify_clear alone, which the plugin's `clear`
+# verb and the Claude, Codex and zsh callers use, clears only the own tint and
+# re-applies the elsewhere one; those callers never set either elsewhere option,
+# so for them nothing changes.
 
 # _notify_ratio_permille <ratio> -> a 0..1000 integer. "0" is 0, "1" or more is
 # 1000, a decimal in between keeps three places, and anything that is not a plain
@@ -423,15 +425,16 @@ notify_tint_elsewhere() {
   notify_log "tint elsewhere pane=$pane group=$2 bg=$dim accent=$accent own=${own:-no}"
 }
 
-# notify_tint_clear <pane id>: drop the own AND the elsewhere state, restore the
-# default pane color, and clear the pill unless another pane still needs it.
+# notify_tint_clear <pane id> [reason]: drop the own AND the elsewhere state,
+# restore the default pane color, and clear the pill unless another pane still
+# needs it. The optional reason is only logged; the tmux input bindings pass theirs.
 notify_tint_clear() {
   local pane="$1"
   [ -n "$pane" ] || return 0
   _notify_tmux \
     set-option -pu -t "$pane" @notify_elsewhere_bg \; \
     set-option -pu -t "$pane" @notify_elsewhere_accent 2>/dev/null
-  notify_clear "$pane" tint-clear
+  notify_clear "$pane" "${2:-tint-clear}"
 }
 
 # notify_describe: print, as one line of JSON, what the TUI plugin needs to draw

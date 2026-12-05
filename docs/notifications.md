@@ -54,8 +54,8 @@ mikefarah binary.
 never inherit the window-tab flag, so notifying one pane in a split window does
 not mark its neighbors. The window tab stays flagged until every flagged pane
 in that window has cleared. Keyboard input or a mouse-button press clears the
-targeted pane; focus changes and scrolling do not. Alt+right-click retains the
-tmux pane menu.
+targeted pane, including an OpenCode elsewhere tint on it; focus changes and
+scrolling do not. Alt+right-click retains the tmux pane menu.
 
 New shells re-read the YAML. Reload tmux rendering with:
 
@@ -208,15 +208,22 @@ The terminal tint follows the tmux rules:
 - An alert uses the group's `bg`; an elsewhere state uses its `elsewhereBg`. The
   colors come from one `describe` call at startup, so `notify.yaml` stays the
   only palette. A `bg` that is not `#rrggbb` shows no tint.
-- A keypress in OpenCode clears an alert or own tint. An elsewhere tint stays
-  until that tab is answered.
+- A keypress or a mouse press in OpenCode clears every tint, an elsewhere one
+  included, whether or not the tab that caused it was answered. The pane stays
+  clear until the state changes: another tab starting to wait, or a tab that was
+  answered waiting again, tints it again.
 - A new alert is not tinted while the terminal reports focus, like the tmux focus
   gate. Unknown focus keeps the tint.
 - Closing OpenCode restores the background. If it crashes first, run
   `printf '\e]111\a'`.
 
+A mouse press or release clears it when the event bubbles up to the renderer's
+root, which covers a click anywhere that no handler stopped. Scrolling and pointer
+movement do not clear it, and the press still reaches whatever it was aimed at, so
+selecting text and clicking buttons work as before. A control that stops the press
+leaves the tint until the next keypress.
+
 Set the attention-tabs option `terminalTint: false` in `cli.json` to turn it off.
-Mouse clicks do not clear it; OpenCode exposes no renderer-wide click event.
 
 Sound outside tmux still comes from OpenCode itself, so the plugin does not play
 one there, or both would fire.
@@ -262,7 +269,8 @@ plugin decides when to call them.
   question, or error. The plugin does not send it for a tab that only finished. It stores a
   dimmed color and the accent in `@notify_elsewhere_bg` and
   `@notify_elsewhere_accent`. If the pane has no own tint it also shows the dimmed
-  color and sets the pill. It never sets `@notify`. An own tint on screen wins.
+  color and sets the pill. It never sets `@notify`. An own tint on screen wins. A
+  keypress or click in the pane drops it.
 - `tint clear` drops both kinds of state, restores the default pane color and
   clears the pill unless another pane in the window still needs it.
 - `describe` prints one line of JSON and works with or without tmux: each OpenCode
@@ -277,11 +285,16 @@ group color and one is the background. A `bg` that is not `#rrggbb`, such as
 `default`, passes through undimmed. The blend is integer shell arithmetic, so it
 gives the same result in macOS `/bin/bash` 3.2, bash, dash and zsh.
 
-The keypress and click bindings clear a pane only when `@notify` is set. That is
-why an elsewhere tint, which never sets it, survives typing. When the own tint is
-cleared, by a key, a click, or the `clear` verb, an elsewhere tint is put back as
-the pane color and keeps the pill. Claude, Codex, and the zsh notifier never set an
-elsewhere option, so their clearing behaves exactly as before.
+The keypress and click bindings clear a pane when `@notify` or
+`@notify_elsewhere_bg` is set, through `clear-pane.sh`, which drops both. Engaging
+the pane is the dismissal, so an elsewhere tint goes even though the tab that
+caused it has not been answered. The plugin is not told, so it sends nothing
+for an unchanged state. The state it tracks names every tab that is waiting, so a
+new waiting tab tints the pane again, but the same waiting tab does not. The `clear` verb is different: it clears only the own tint and
+puts an elsewhere tint back as the pane color with its pill, because the plugin
+sends it when a new prompt starts, not when you engage the pane. Claude, Codex,
+and the zsh notifier never set an elsewhere option, so their clearing behaves
+exactly as before.
 
 The plugin owns these visuals and the `fire` alerts, so the two never compete
 for the same pane.
