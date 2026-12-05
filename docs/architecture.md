@@ -56,8 +56,10 @@ with an aggregate result summary.
 
 After native packages, Node verification, and uv bootstrap complete, AI runtimes
 install in up to three independent groups: OpenCode's isolated prefix,
-OpenViking's Python environment, and the shared npm prefix. Copilot, SSH MCP,
-and Caveman remain serial within the shared-prefix group. Each group uses the
+OpenViking's Python environment, and the shared npm prefix. The OpenCode group
+also stages the optional OpenChamber web package in its own release directory.
+Copilot, SSH MCP, and Caveman remain serial within the shared-prefix group.
+Each group uses the
 same approved plan and reports its counts back to the top-level summary before
 Git runtime updates begin. Neovim setup finishes before these groups because
 its npm tools also use the shared prefix.

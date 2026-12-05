@@ -365,6 +365,19 @@ STUB
   [[ "$output" == *$'brew-formula\tnode\tplanned\t'* ]]
 }
 
+@test "the local web UI adds OpenChamber and its OC2 dependency only on request" {
+  local os
+  for os in macos debian; do
+    run env DOTFILES_PLAN_OS="$os" DOTFILES_PLAN_ASSUME_MISSING=1 INSTALL_AI_OPENCHAMBER=true bash "$PLANNER" --records
+    [ "$status" -eq 0 ]
+    [[ "$output" == *$'npm\t@openchamber/web\tplanned\tfloating\t'* ]]
+    [[ "$output" == *$'npm\t@opencode/cli\tplanned\t'* ]]
+    run env DOTFILES_PLAN_OS="$os" DOTFILES_PLAN_ASSUME_MISSING=1 INSTALL_AI_OPENCODE=true bash "$PLANNER" --records
+    [ "$status" -eq 0 ]
+    [[ "$output" != *'@openchamber/web'* ]]
+  done
+}
+
 @test "CodeCompanion automatically plans Neovim" {
   run env DOTFILES_PLAN_OS=macos DOTFILES_PLAN_ASSUME_MISSING=1 \
     INSTALL_AI_CODECOMPANION=true bash "$PLANNER" --records

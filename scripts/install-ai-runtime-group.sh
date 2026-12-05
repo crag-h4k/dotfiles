@@ -18,8 +18,13 @@ case "$group" in
             package_action_try npm @opencode/cli "OpenCode V2 CLI and matching runtime" \
                 env OPENCODE2_VERSION="${target:-${OPENCODE2_VERSION:-latest}}" \
                 bash "$SCRIPT_DIR/install-opencode2.sh" || true
+            if [[ "${INSTALL_AI_OPENCHAMBER:-false}" == true ]]; then
+                package_action_try npm @openchamber/web "OpenChamber local web UI" \
+                    bash "$SCRIPT_DIR/install-openchamber.sh" || true
+            fi
         else
             package_skip "OpenCode V2 CLI and matching runtime; Node.js 24+ unavailable"
+            [[ "${INSTALL_AI_OPENCHAMBER:-false}" != true ]] || package_skip "OpenChamber; Node.js 24+ unavailable"
         fi
         ;;
     shared-npm)

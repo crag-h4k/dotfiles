@@ -35,6 +35,7 @@
     (dict "num" "4" "key" "opencode"      "label" "opencode"      "desc" "OpenCode V2 + managed wrapper (shared service) + tmux notifier" "all" true)
     (dict "num" "8" "key" "openviking"    "label" "openviking"    "desc" "local memory service + unmanaged starter configs" "all" false)
     (dict "num" "3" "key" "statusline"    "label" "statusline"    "desc" "Claude token/context statusline + matching Codex theme" "all" false)
+    (dict "num" "11" "key" "openchamber"  "label" "openchamber"   "desc" "localhost web UI for shared terminal sessions (includes opencode)" "all" false)
     (dict "num" "1" "key" "claude_hooks"  "label" "claude_hooks"  "desc" "Claude settings.json notify hooks"           "all" false)
     (dict "num" "2" "key" "codex_hooks"   "label" "codex_hooks"   "desc" "Codex config.toml notify hook"               "all" false)
     (dict "num" "5" "key" "copilot"       "label" "copilot"       "desc" "GitHub Copilot CLI (npm @github/copilot; pulls in the copilot binary)" "all" false)
@@ -43,8 +44,8 @@
 {{- /* Init-time actions of the Git and AI submenus. Like the top-level $actions they */ -}}
 {{- /* are shown with the sub-features but are never components: they stay out of    */ -}}
 {{- /* the feature lists, [data.components.*], and the persisted selections. Each     */ -}}
-{{- /* submenu numbers its actions from 10, outside its sub-feature range including    */ -}}
-{{- /* retired tokens (Git 2 migrates to config; AI 7 and 9 migrate to opencode).      */ -}}
+{{- /* submenu reserves 10 for the directory action. Git 2 migrates to config; AI 7   */ -}}
+{{- /* and 9 migrate to opencode. New sub-features must not reuse these tokens.       */ -}}
 {{- /* `dir` names the $dirSpecs entry the action edits. Unchecked by default and only  */ -}}
 {{- /* offered when init can actually prompt (see $dirsInteractive).                    */ -}}
 {{- $gitActions := list
@@ -71,7 +72,7 @@
     (dict "num" "2" "key" "tmux"     "label" "tmux"               "desc" "tmux + plugins (tpm, resurrect, sensible, yank)" "all" true  "sub" (list))
     (dict "num" "3" "key" "neovim"   "label" "Neovim"             "desc" "Neovim, lazy.nvim, language servers, linters"   "all" true  "sub" (list))
     (dict "num" "4" "key" "git"      "label" "Git"                "desc" "managed config and independent global ignore"   "all" true  "sub" $gitFeatures "selKey" "gitSelection" "header" "Git configuration" "actions" $gitActions)
-    (dict "num" "5" "key" "ai"       "label" "AI tools"           "desc" "OpenCode V2, OpenViking, statusline, hooks, Copilot, CodeCompanion" "all" false "sub" $aiFeatures  "selKey" "aiSelection"  "header" "AI tools" "actions" $aiActions)
+    (dict "num" "5" "key" "ai"       "label" "AI tools"           "desc" "OpenCode V2, OpenChamber, OpenViking, statusline, hooks, Copilot, CodeCompanion" "all" false "sub" $aiFeatures  "selKey" "aiSelection"  "header" "AI tools" "actions" $aiActions)
     (dict "num" "6" "key" "terminal" "label" "terminal emulators" "desc" "independent Ghostty and iTerm2 configuration"    "all" false "sub" $terminalFeatures "selKey" "terminalSelection" "header" "Terminal emulators" "actions" (list))
 -}}
 {{- /* Init-time actions are shown separately and never persisted as components. */ -}}
@@ -367,6 +368,7 @@
 {{- /* this page's editor asks for. It is never a feature and never stored.          */ -}}
 {{-       range $subActions }}{{ if or (hasKey $subTokens .key) (hasKey $subTokens .num) }}{{ $editSpec = get $dirSpecOf .dir }}{{ end }}{{ end -}}
 {{-       range $feats }}{{ $r = set $r .key (or (hasKey $subTokens .key) (hasKey $subTokens .num)) }}{{ end -}}
+{{-       if and (eq $c.key "ai") (get $r "openchamber") }}{{ $r = set $r "opencode" true }}{{ end -}}
 {{-       $storedKeys := list -}}
 {{-       range $feats }}{{ if get $r .key }}{{ $storedKeys = append $storedKeys .key }}{{ end }}{{ end -}}
 {{-       $stored = join " " $storedKeys -}}
@@ -575,6 +577,7 @@
       (printf "INSTALL_AI_CODECOMPANION=%t" (get (get $subResolved "ai") "codecompanion"))
       (printf "INSTALL_AI_STATUSLINE=%t" (get (get $subResolved "ai") "statusline"))
       (printf "INSTALL_AI_OPENCODE=%t" (get (get $subResolved "ai") "opencode"))
+      (printf "INSTALL_AI_OPENCHAMBER=%t" (get (get $subResolved "ai") "openchamber"))
       (printf "INSTALL_AI_COPILOT=%t" (get (get $subResolved "ai") "copilot"))
       (printf "INSTALL_TERMINAL_GHOSTTY=%t" (get (get $subResolved "terminal") "ghostty"))
       (printf "INSTALL_TERMINAL_ITERM2=%t" (get (get $subResolved "terminal") "iterm2"))

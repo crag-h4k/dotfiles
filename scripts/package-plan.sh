@@ -16,6 +16,8 @@ INSTALL_NOTIFY="${INSTALL_NOTIFY:-false}"
 INSTALL_AI_CODECOMPANION="${INSTALL_AI_CODECOMPANION:-false}"
 INSTALL_AI_STATUSLINE="${INSTALL_AI_STATUSLINE:-false}"
 INSTALL_AI_OPENCODE="${INSTALL_AI_OPENCODE:-false}"
+INSTALL_AI_OPENCHAMBER="${INSTALL_AI_OPENCHAMBER:-false}"
+[[ "$INSTALL_AI_OPENCHAMBER" != true ]] || INSTALL_AI_OPENCODE=true
 INSTALL_AI_COPILOT="${INSTALL_AI_COPILOT:-false}"
 INSTALL_AI_OPENVIKING="${INSTALL_AI_OPENVIKING:-false}"
 INSTALL_AI_SSH_MCP="$INSTALL_AI_OPENCODE"
@@ -244,6 +246,10 @@ _status() {
             command -v "$probe" >/dev/null 2>&1 && _status_result=installed
             ;;
         npm)
+            if [[ "$name" == "@openchamber/web" ]]; then
+                [[ ! -x "$HOME/.local/share/openchamber-web/current/bin/openchamber" ]] || _status_result=installed
+                return 0
+            fi
             local npm_prefix="$HOME/.local"
             [[ "$name" == "@opencode/cli" ]] && npm_prefix="$HOME/.local/share/opencode2"
             if _plan_approved; then
@@ -487,6 +493,9 @@ _build() {
     # derives the matching local plugin SDK from the installed CLI version.
     if [[ "$INSTALL_AI_OPENCODE" == true ]]; then
         _add npm @opencode/cli "https://www.npmjs.com/package/@opencode/cli" opencode2 "$(_version_policy "$OPENCODE2_VERSION")"
+    fi
+    if [[ "$INSTALL_AI_OPENCHAMBER" == true ]]; then
+        _add npm @openchamber/web "https://www.npmjs.com/package/@openchamber/web" openchamber
     fi
     # GitHub Copilot CLI: @github/copilot npm package into the ~/.local prefix
     # (scripts/install-copilot.sh), cross-platform, so it sits outside the OS case
