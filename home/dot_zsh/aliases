@@ -84,18 +84,19 @@ alias "bim"="nvim"
 alias "cd.."="cd .."
 alias "vm"="mv"
 alias "calude"="claude"
-# OpenCode V2 runs standalone by default; oc2bg opts into the shared service.
+# OpenCode V2 attaches to the shared background service by default: one server
+# for every pane, ~864 MB less per pane, one session list that every TUI keeps
+# current. oc2sa gives that launch a private per-pane server instead.
 #
 # Notifications stay per pane either way: the attention-tabs plugin alerts from
 # inside each TUI, which knows its own pane. On the shared service only the TUI
 # that shows a session, or showed it last, alerts for it.
 #
-# oc2 is a temporary compatibility alias. oc2bg is the deliberate opt-in to the
-# shared service; it costs ~864 MB less per pane.
+# oc2 is a temporary compatibility alias.
 alias "oc"="command opencode2"
 alias "opencode"="command opencode2"
 alias "oc2"="command opencode2"
-alias "oc2bg"="OPENCODE2_BACKGROUND_SERVICE=true command opencode2"
+alias "oc2sa"="OPENCODE2_BACKGROUND_SERVICE=false command opencode2"
 alias "clank"="opencode2"
 alias "clanka"="opencode2"
 alias "clanker"="opencode2"

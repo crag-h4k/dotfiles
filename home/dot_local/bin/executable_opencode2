@@ -174,8 +174,11 @@ if [[ "$attention_launch" == true && -z "${TMUX:-}" && -z "${OPENCODE_CLI_CONFIG
   fi
 fi
 
+# Interactive launches attach to the shared background service: one server for
+# every pane, started on first use. OPENCODE2_BACKGROUND_SERVICE=false or an
+# explicit --standalone gives this launch a private server instead.
 if [[ "$interactive" == true && "$explicit_server" == false \
-  && "${OPENCODE2_BACKGROUND_SERVICE:-false}" != true ]]; then
+  && "${OPENCODE2_BACKGROUND_SERVICE:-true}" == false ]]; then
   exec "$binary" --standalone "$@"
 fi
 

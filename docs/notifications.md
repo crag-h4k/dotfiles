@@ -134,9 +134,9 @@ unverified `question.*` name.
 ### Which pane alerts
 
 Each TUI receives every session's events from its server. A standalone TUI owns
-its server, so that changes nothing there. On the shared background service
-(`oc2bg`, or every TUI once the OpenChamber component makes it the default),
-every connected TUI hears every session, so the plugin decides which one alerts:
+its server, so that changes nothing there. On the shared background service (the
+default; `oc2sa` opts out), every connected TUI hears every session, so the
+plugin decides which one alerts:
 
 1. A TUI showing the session alerts for it.
 2. Otherwise the TUI that showed it last alerts, if that TUI is still running.

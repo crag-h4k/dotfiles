@@ -115,7 +115,7 @@ of sequence:
 
 ```text
 AI tools (enter numbers or keys):
-  4) opencode - OpenCode V2 + managed standalone wrapper + tmux notifier
+  4) opencode - OpenCode V2 + managed wrapper (shared service) + tmux notifier
   8) openviking - local memory service + unmanaged starter configs
   3) statusline - Claude token/context statusline + matching Codex theme
   1) claude_hooks - Claude settings.json notify hooks
@@ -207,28 +207,37 @@ under `~/.local/bin`.
 
 The OpenCode wrapper, Copilot CLI, and ACP bridge live in `~/.local/bin`. They are
 reachable by name only through the `zsh` component, which puts that directory on
-`PATH` (via `~/.zshenv`) and defines the `oc` / `oc2` / `oc2bg` aliases. With
+`PATH` (via `~/.zshenv`) and defines the `oc` / `oc2` / `oc2sa` aliases. With
 `zsh` deselected they are not on `PATH` by name and have no aliases. The same
 holds for `git wt`: the `git` component installs `~/.local/bin/git-wt`, and Git
 runs it as a subcommand only when that directory is on `PATH`. See
 [git wt](operation.md#git-wt).
 
-The managed `opencode2` wrapper launches interactive sessions with
-`--standalone`. `oc` and the temporary `oc2` alias use that default. `oc2bg`
-explicitly uses the shared background service, one process for every session in
-every pane. It saves roughly 864 MB per pane. Notifications stay per pane in both
-modes: the attention-tabs plugin alerts from inside each TUI, and on the shared
-service only the TUI that shows a session, or showed it last, alerts for it. See
+The managed `opencode2` wrapper attaches interactive sessions to the shared
+background service, one process for every session in every pane, started on first
+use. Every TUI sees one session list and one event stream, and it saves roughly
+864 MB per pane. `oc` and the temporary `oc2` alias use that default. `oc2sa`
+(or `--standalone`, or `OPENCODE2_BACKGROUND_SERVICE=false`) gives one launch a
+private per-pane server instead; its sessions stay on disk but are not live in
+the other panes. Notifications stay per pane in both modes: the attention-tabs
+plugin alerts from inside each TUI, and on the shared service only the TUI that
+shows a session, or showed it last, alerts for it. See
 [Notifications](notifications.md#which-pane-alerts).
+
+The shared service is one long-lived process. It loads server config and server
+plugins once, so a `chezmoi apply` that changes either, or an `opencode2 update`,
+takes effect only after `opencode2 service restart`, which interrupts every
+attached TUI. TUI plugins and `cli.json` load per TUI, so a relaunch is enough for
+those. Standalone panes pick up everything on their next launch.
 
 The managed `~/.local/bin/opencode2` wrapper executes the isolated binary at
 `~/.local/share/opencode2/bin/opencode2` and sets that directory as the npm
 prefix. npm owns the CLI version in that isolated prefix. OpenCode's native
 `/update` action sees the same prefix, so it and package mode update the same
 installation. `opencode2 update` and `opencode2 upgrade` add `--method npm`
-unless an explicit method is present before `--`. Interactive launches add
-`--standalone` unless `--standalone`, `--server`, or
-`OPENCODE2_BACKGROUND_SERVICE=true` already chooses the server mode. Other
+unless an explicit method is present before `--`. Interactive launches attach to
+the shared service. An explicit `--standalone` or `--server` passes through, and
+`OPENCODE2_BACKGROUND_SERVICE=false` makes the wrapper add `--standalone`. Other
 subcommands pass through unchanged. The wrapper canonicalizes its paths and
 rejects a prefix whose binary resolves back to the managed wrapper. Except for
 `--version` and `--help`, it also points `TMPDIR` at the agent workspace's
