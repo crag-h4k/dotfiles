@@ -17,10 +17,10 @@ places.
 - The wrapper owns the isolated CLI entrypoint. An attached client can use a
   different server and filesystem; establish that boundary before claiming the
   repository is missing or changing another checkout.
-- `ai.openchamber` selects the local shared service for ordinary interactive
-  launches and merges OpenChamber's `useGlobalOpenCodeService` and
-  `opencodeBinary` settings, so `openchamber-local`, the desktop app, and the TUI
-  attach to the same OC2 registration; open the same project directory in each.
+- Ordinary TUI launches use the shared service whether or not `ai.openchamber`
+  is selected. Selecting it sets `useGlobalOpenCodeService` and `opencodeBinary`
+  for OpenChamber so the browser and desktop attach to the service the TUI
+  already uses. Open the same project directory in each client.
   Do not pin OpenChamber with `OPENCODE_HOST`; the service address comes from
   its registration and can change. Do not copy session databases, provider
   credentials, or service passwords into chezmoi.
@@ -136,14 +136,25 @@ places.
   recheck Option+Enter: it relies on Ghostty sending non-printing Option chords
   as Alt.
 - The attention-tabs CLI plugin (`v2-plugins/attention-tabs`) owns tab order, the
-  jump command, the toast and banner, and the optional tmux tint. The persistent
+  jump command, the toast and banner, the OpenCode alerts, and the optional tmux
+  and terminal tints. There is no server-side notifier; `plugin/notify.ts` is
+  retired through `.chezmoiremove`. Alerts live in `alerts.mjs` and fire only
+  for a session this TUI owns: the TUI showing it, else the live TUI that showed
+  it last (`ownerOf` in `rank.mjs`). Owner records name the TUI process, not the
+  controller, so a reload keeps them. The same rule filters toasts and the
+  elsewhere tint, so a shared server does not alert every pane. Outside tmux the
+  terminal sink tints with OSC 11 and leaves sound to native attention. The persistent
   banner and the elsewhere tint exclude unread completion; those tabs still rank and
   sort, and the tab in view keeps its own completion tint. The sink sends its first
-  state even when it is `clear` and releases the tint on cleanup, because a keypress
-  cannot clear an elsewhere tint. A reload starts the new controller within a few
+  state even when it is `clear` and releases the tint on cleanup, so a tint an
+  earlier process left does not wait for a keypress. A keypress or click in the pane
+  clears every tint on it, the elsewhere one included, whether or not that tab was
+  answered. The sink does not resend an unchanged state, and the elsewhere key
+  names every waiting tab (`rank.mjs` `sinkState`), so the pane stays clear until
+  another tab starts waiting or the state otherwise changes. A reload starts the new controller within a few
   milliseconds of the old one's release and the notifier takes about 100 ms, so a
   tint waits `SINK_SETTLE_MS` before it is sent; a clear never waits. Keep
-  the ranking in `rank.mjs` (pure, no host imports) and everything that needs a fake
+  the ranking and ownership in `rank.mjs` (pure, no host imports) and everything that needs a fake
   context in `controller.mjs`, so `tests/test_opencode_attention_*.mjs` run without
   OpenCode.
   Setup runs more than once, so cleanup must remove every listener, timer, and

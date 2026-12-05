@@ -148,13 +148,13 @@ class Home:
                             *map(str, targets))
 
 
-def test_only_settings_json_is_managed_and_only_when_openchamber_is_selected(tmp_path):
-    (tmp_path / "on").mkdir()
-    (tmp_path / "off").mkdir()
-    selected = [p for p in Home(tmp_path / "on", True).managed() if p.startswith(".config/openchamber")]
-    assert selected == [".config/openchamber", TARGET]
-    unselected = [p for p in Home(tmp_path / "off", False).managed() if p.startswith(".config/openchamber")]
-    assert unselected == []
+@pytest.mark.parametrize("selected", [True, False])
+def test_component_gates_web_launcher_and_settings_but_not_tui(tmp_path, selected):
+    managed = Home(tmp_path, selected).managed()
+    assert ".local/bin/opencode2" in managed
+    assert (".local/bin/openchamber-local" in managed) == selected
+    settings = [p for p in managed if p.startswith(".config/openchamber")]
+    assert settings == ([".config/openchamber", TARGET] if selected else [])
 
 
 def test_chezmoi_first_install_reapply_and_app_state(tmp_path):

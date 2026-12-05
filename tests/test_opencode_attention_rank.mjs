@@ -6,6 +6,7 @@ import {
   familyState,
   livePins,
   nextUrgent,
+  ownerOf,
   planMoves,
   sinkState,
   targetOrder,
@@ -189,12 +190,12 @@ test("sink state: the tab in view wins, otherwise the strongest other tab, other
   assert.deepEqual(sinkState(permission, "a"), { key: "own:opencode_permission", args: ["tint", "own", "opencode_permission"] })
   assert.deepEqual(sinkState(permission, "b"), { key: "own:opencode_question", args: ["tint", "own", "opencode_question"] })
   const elsewhere = [tab("a"), tab("b", 3, 2), tab("c", 2, 3)]
-  assert.deepEqual(sinkState(elsewhere, "a"), { key: "elsewhere:opencode_question", args: ["tint", "elsewhere", "opencode_question"] })
+  assert.deepEqual(sinkState(elsewhere, "a"), { key: "elsewhere:opencode_question:b=question", args: ["tint", "elsewhere", "opencode_question"] })
   assert.deepEqual(sinkState([tab("a", 2, 1)], "a"), { key: "own:opencode", args: ["tint", "own", "opencode"] })
   assert.deepEqual(sinkState([tab("a", 4, 1, "error")], "a").args, ["tint", "own", "opencode_permission"])
   assert.deepEqual(sinkState([tab("a"), tab("b")], "a"), { key: "clear", args: ["tint", "clear"] })
   assert.deepEqual(sinkState([], undefined), { key: "clear", args: ["tint", "clear"] })
-  assert.deepEqual(sinkState([tab("p", 4, 1)], undefined), { key: "elsewhere:opencode_permission", args: ["tint", "elsewhere", "opencode_permission"] })
+  assert.deepEqual(sinkState([tab("p", 4, 1)], undefined), { key: "elsewhere:opencode_permission:p=permission", args: ["tint", "elsewhere", "opencode_permission"] })
 })
 
 test("sink state: a finished tab elsewhere never tints the pane, a blocked one still does", () => {
@@ -204,10 +205,29 @@ test("sink state: a finished tab elsewhere never tints the pane, a blocked one s
   assert.deepEqual(sinkState([tab("a"), tab("c", 2, 3), tab("d", 2, 4)], "a"), clear)
   assert.deepEqual(
     sinkState([tab("a"), tab("c", 2, 3), tab("q", 3, 9)], "a"),
-    { key: "elsewhere:opencode_question", args: ["tint", "elsewhere", "opencode_question"] },
+    { key: "elsewhere:opencode_question:q=question", args: ["tint", "elsewhere", "opencode_question"] },
   )
   // The tab in view keeps its own completion tint; a keypress clears that one.
   assert.deepEqual(sinkState([tab("a", 2, 1), tab("c", 2, 3)], "a"), { key: "own:opencode", args: ["tint", "own", "opencode"] })
+})
+
+test("sink state: an elsewhere key changes when another tab starts waiting, so a cleared pane tints again", () => {
+  const one = sinkState([tab("a"), tab("p", 4, 1)], "a")
+  const two = sinkState([tab("a"), tab("p", 4, 1), tab("q", 4, 5)], "a")
+  assert.notEqual(two.key, one.key)
+  assert.deepEqual(two.args, one.args, "same group, so only the key tells them apart")
+  assert.equal(sinkState([tab("a"), tab("p", 4, 1), tab("q", 3, 5)], "a").args[2], "opencode_permission")
+  assert.notEqual(
+    sinkState([tab("a"), tab("p", 4, 1), tab("q", 3, 5)], "a").key,
+    sinkState([tab("a"), tab("p", 4, 1)], "a").key,
+  )
+})
+
+test("sink state: an elsewhere key ignores tab order, wait times, finished tabs and the tab in view", () => {
+  const base = sinkState([tab("a"), tab("p", 4, 1), tab("q", 3, 5)], "a").key
+  assert.equal(sinkState([tab("q", 3, 99), tab("a"), tab("p", 4, 7)], "a").key, base)
+  assert.equal(sinkState([tab("a"), tab("p", 4, 1), tab("q", 3, 5), tab("c", 2, 3)], "a").key, base)
+  assert.equal(sinkState([tab("z"), tab("p", 4, 1), tab("q", 3, 5)], "z").key, base)
 })
 
 test("live pins are every other TUI's active tab until the entry expires", () => {
@@ -225,4 +245,69 @@ test("live pins are every other TUI's active tab until the entry expires", () =>
   assert.deepEqual([...livePins(store, { now: 1000, ttlMs: 2000, self: "me" })].sort(), ["gone", "theirs"])
   assert.deepEqual([...livePins(undefined, { now: 1, ttlMs: 5, self: "me" })], [])
   assert.deepEqual([...livePins({ tuis: undefined }, { now: 1, ttlMs: 5, self: "me" })], [])
+})
+
+// ---- ownership ----------------------------------------------------------------------------
+
+const own = (store, root, extra = {}) => ownerOf(store, root, { now: 1000, ttlMs: 100, self: "me", ...extra })
+
+test("the TUI viewing a session owns it, before any record says otherwise", () => {
+  const store = { tuis: { other: { tab: "s", at: 999, owner: "other" } }, owners: { s: { tui: "other", at: 999 } } }
+  assert.equal(own(store, "s", { selfTab: "s" }), "me")
+  assert.equal(own(store, "s"), "other")
+})
+
+test("with nobody viewing it, the live TUI that viewed it last owns it", () => {
+  const store = {
+    tuis: { other: { tab: "t", at: 990, owner: "other" } },
+    owners: { s: { tui: "other", at: 900 }, mine: { tui: "me", at: 800 } },
+  }
+  assert.equal(own(store, "s"), "other")
+  assert.equal(own(store, "mine"), "me", "this TUI is alive by definition")
+})
+
+test("a last viewer that is gone owns nothing, so nobody alerts", () => {
+  const stale = { tuis: { other: { tab: "t", at: 100, owner: "other" } }, owners: { s: { tui: "other", at: 100 } } }
+  assert.equal(own(stale, "s"), undefined)
+  const removed = { tuis: {}, owners: { s: { tui: "other", at: 900 } } }
+  assert.equal(own(removed, "s"), undefined)
+  assert.equal(own({ tuis: {} }, "never-viewed"), undefined)
+})
+
+test("a stale viewer does not own the session; the record decides", () => {
+  const store = {
+    tuis: { old: { tab: "s", at: 100, owner: "old" }, other: { tab: "t", at: 990, owner: "other" } },
+    owners: { s: { tui: "other", at: 950 } },
+  }
+  assert.equal(own(store, "s"), "other")
+})
+
+test("ownership names the process, so a reloaded controller keeps it", () => {
+  const store = {
+    tuis: { "ctl-2": { tab: "t", at: 990, owner: "host:42" } },
+    owners: { s: { tui: "host:42", at: 900 } },
+  }
+  assert.equal(own(store, "s"), "host:42")
+  assert.equal(own(store, "s", { self: "host:42" }), "host:42")
+  assert.equal(own({ tuis: { "ctl-2": { tab: "s", at: 990, owner: "host:42" } } }, "s"), "host:42")
+})
+
+test("among several other viewers the latest heartbeat wins, ties by owner id, the same in every TUI", () => {
+  const store = {
+    tuis: {
+      x: { tab: "s", at: 980, owner: "x" },
+      y: { tab: "s", at: 990, owner: "y" },
+      z: { tab: "s", at: 990, owner: "w" },
+    },
+  }
+  assert.equal(own(store, "s"), "w")
+  assert.equal(own(store, "s", { self: "x" }), "w")
+})
+
+test("entries without an owner field name themselves, and junk is ignored", () => {
+  const store = { tuis: { legacy: { tab: "s", at: 990 }, junk: "nope" }, owners: { t: "nope" } }
+  assert.equal(own(store, "s"), "legacy")
+  assert.equal(own(store, "t"), undefined)
+  assert.equal(own(undefined, "s"), undefined)
+  assert.equal(own(store, undefined, { selfTab: undefined }), undefined)
 })

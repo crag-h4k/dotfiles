@@ -96,7 +96,7 @@ Git is in the default component set. AI and terminal configuration are opt-in.
 | --- | --- | --- | --- | --- |
 | `git` | `config` | `~/.gitconfig` | off | generic Git behavior plus an unmanaged `~/.gitconfig.override` include; creates an empty mode-600 override only when absent |
 | `git` | `ignore_global` | `~/.gitignore_global` | on | independent of the managed Git config |
-| `ai` | `opencode` | OpenCode V2 (`@opencode/cli`) + V2 config + notifier bridge | on when AI is selected | isolated npm prefix, managed wrapper, native permissions, and npm-latest statusline plugin |
+| `ai` | `opencode` | OpenCode V2 (`@opencode/cli`) + V2 config + attention plugin | on when AI is selected | isolated npm prefix, managed wrapper, native permissions, and npm-latest statusline plugin |
 | `ai` | `openviking` | local memory runtime, user services, and starter profiles | off | actual configuration and memory remain unmanaged; optional official OpenCode plugin |
 | `ai` | `statusline` | `~/.claude/settings.json` + `~/.codex/config.toml` (merge) | off | Claude renderer plus a matching selected-palette Codex theme; keeps those files managed when notify hooks are off |
 | `ai` | `openchamber` | `openchamber-local`, the native OpenChamber web UI, and OpenChamber's shared-service setting | off | includes `opencode`; the browser, the desktop app and ordinary terminal share the machine's OC2 service |
@@ -116,7 +116,7 @@ of sequence:
 
 ```text
 AI tools (enter numbers or keys):
-  4) opencode - OpenCode V2 + managed standalone wrapper + tmux notifier
+  4) opencode - OpenCode V2 + managed wrapper (shared service) + tmux notifier
   8) openviking - local memory service + unmanaged starter configs
   3) statusline - Claude token/context statusline + matching Codex theme
   11) openchamber - localhost web UI for shared terminal sessions (includes opencode)
@@ -209,33 +209,37 @@ under `~/.local/bin`.
 
 The OpenCode wrapper, Copilot CLI, and ACP bridge live in `~/.local/bin`. They are
 reachable by name only through the `zsh` component, which puts that directory on
-`PATH` (via `~/.zshenv`) and defines the `oc` / `oc2` / `oc2bg` aliases. With
+`PATH` (via `~/.zshenv`) and defines the `oc` / `oc2` / `oc2sa` aliases. With
 `zsh` deselected they are not on `PATH` by name and have no aliases. The same
 holds for `git wt`: the `git` component installs `~/.local/bin/git-wt`, and Git
 runs it as a subcommand only when that directory is on `PATH`. See
 [git wt](operation.md#git-wt).
 
-The managed `opencode2` wrapper launches interactive sessions with
-`--standalone` unless the `openchamber` component is selected. `oc` and the
-temporary `oc2` alias use that default. `oc2bg`
-explicitly uses the shared background service. The
-notifier plugin runs inside the OpenCode server and its only pane signal is that
-server's own `TMUX_PANE`, fixed at server start. `--standalone` makes the server
-a child of the TUI, so one server maps to one pane. The shared background service
-is a single process for every session in every pane and holds one pane id, so
-with N panes, N-1 sessions notify the wrong pane. `oc2bg` is the deliberate
-opt-in to that shared service: it saves roughly 864 MB per pane and gives up
-per-pane notifications. The plugin does not fire from that shared service, so it
-cannot color the wrong pane. See [Notifications](notifications.md#opencode).
+The managed `opencode2` wrapper attaches interactive sessions to the shared
+background service, one process for every session in every pane, started on first
+use. Every TUI sees one session list and one event stream, and it saves roughly
+864 MB per pane. `oc` and the temporary `oc2` alias use that default. `oc2sa`
+(or `--standalone`, or `OPENCODE2_BACKGROUND_SERVICE=false`) gives one launch a
+private per-pane server instead; its sessions stay on disk but are not live in
+the other panes. Notifications stay per pane in both modes: the attention-tabs
+plugin alerts from inside each TUI, and on the shared service only the TUI that
+shows a session, or showed it last, alerts for it. See
+[Notifications](notifications.md#which-pane-alerts).
+
+The shared service is one long-lived process. It loads server config and server
+plugins once, so a `chezmoi apply` that changes either, or an `opencode2 update`,
+takes effect only after `opencode2 service restart`, which interrupts every
+attached TUI. TUI plugins and `cli.json` load per TUI, so a relaunch is enough for
+those. Standalone panes pick up everything on their next launch.
 
 The managed `~/.local/bin/opencode2` wrapper executes the isolated binary at
 `~/.local/share/opencode2/bin/opencode2` and sets that directory as the npm
 prefix. npm owns the CLI version in that isolated prefix. OpenCode's native
 `/update` action sees the same prefix, so it and package mode update the same
 installation. `opencode2 update` and `opencode2 upgrade` add `--method npm`
-unless an explicit method is present before `--`. Explicit `--standalone` and
-`--server` arguments take precedence. `OPENCODE2_BACKGROUND_SERVICE=true` or
-`false` overrides the component's default for that invocation. Other
+unless an explicit method is present before `--`. Interactive launches attach to
+the shared service. An explicit `--standalone` or `--server` passes through, and
+`OPENCODE2_BACKGROUND_SERVICE=false` makes the wrapper add `--standalone`. Other
 subcommands pass through unchanged. The wrapper canonicalizes its paths and
 rejects a prefix whose binary resolves back to the managed wrapper. Except for
 `--version` and `--help`, it also points `TMPDIR` at the agent workspace's
@@ -498,7 +502,7 @@ you gave them.
 | Banner | A clickable line above the prompt names the top-ranked other tab with a pending permission, question, or error. Unread completion markers do not leave a banner. Clicking it focuses that tab |
 | Jump | `attention.jump` (default `<leader>z`, `/attention-jump`, command palette) focuses the most urgent other tab. Repeat to step through the rest in rank order |
 | Pause | `attention.sort.pause` (`/attention-sort`, command palette) toggles sorting so you can drag a tab by hand |
-| tmux tint | Asks the notifier to tint the pane: `tint own <group>` for the tab in view, `tint elsewhere <group>` for another tab that is waiting on a permission, question, or error, `tint clear` for none. Another tab that only finished does not tint the pane, because with many tabs one is nearly always unread. The first state is always sent, so a tint an earlier process left is dropped, and the tint is cleared when the TUI exits. A tint for a waiting tab is held for 400 ms after the plugin starts, so the release of a controller it replaced on a reload cannot erase it. Applied on a change of state only, so a keypress that clears an own tint is not undone. See [notifications](notifications.md) |
+| tmux tint | Asks the notifier to tint the pane: `tint own <group>` for the tab in view, `tint elsewhere <group>` for another tab that is waiting on a permission, question, or error, `tint clear` for none. Another tab that only finished does not tint the pane, because with many tabs one is nearly always unread. The first state is always sent, so a tint an earlier process left is dropped, and the tint is cleared when the TUI exits. A tint for a waiting tab is held for 400 ms after the plugin starts, so the release of a controller it replaced on a reload cannot erase it. Applied on a change of state only, so a keypress or click that clears a tint, an elsewhere one included, is not undone. See [notifications](notifications.md) |
 
 A tab that is active in any live TUI is never moved. Each TUI writes its active
 tab and a heartbeat to the plugin's shared storage, and every sorter skips the

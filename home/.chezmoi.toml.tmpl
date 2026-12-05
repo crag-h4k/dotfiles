@@ -32,7 +32,7 @@
 {{- /* such as "1 4 8" must keep meaning the same features, and 7 and 9 are retired   */ -}}
 {{- /* tokens that migrate to opencode. Reordering never renumbers.                  */ -}}
 {{- $aiFeatures := list
-    (dict "num" "4" "key" "opencode"      "label" "opencode"      "desc" "OpenCode V2 + managed standalone wrapper + tmux notifier" "all" true)
+    (dict "num" "4" "key" "opencode"      "label" "opencode"      "desc" "OpenCode V2 + managed wrapper (shared service) + tmux notifier" "all" true)
     (dict "num" "8" "key" "openviking"    "label" "openviking"    "desc" "local memory service + unmanaged starter configs" "all" false)
     (dict "num" "3" "key" "statusline"    "label" "statusline"    "desc" "Claude token/context statusline + matching Codex theme" "all" false)
     (dict "num" "11" "key" "openchamber"  "label" "openchamber"   "desc" "localhost web UI for shared terminal sessions (includes opencode)" "all" false)

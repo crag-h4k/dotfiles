@@ -315,7 +315,7 @@ Worktrees: ~/src/worktrees
 ```text
 AI tools  (space toggles, enter confirms, esc cancels):
 Agent workspace: $HOME/agents
-> • opencode - OpenCode V2 + managed standalone wrapper + tmux notifier
+> • opencode - OpenCode V2 + managed wrapper (shared service) + tmux notifier
   ...
   • workspace - change the agent workspace folder (unchecked keeps it)
 ```
@@ -546,7 +546,7 @@ Ordinary preferences belong in `cli.json` through **Open settings**; see
 keeps and what it resets.
 
 The wrapper sources `override.zsh` after resolving its isolated `binary` and
-classifying `interactive` and `explicit_server`, before choosing standalone
+classifying `interactive` and `explicit_server`, before choosing the server
 mode. The override can export environment variables or execute `"$binary"`
 with local server arguments. Credentials can be sourced from the ignored
 `~/.config/opencode/remote.env`; keep them out of the public source tree.
