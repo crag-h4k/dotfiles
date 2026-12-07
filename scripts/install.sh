@@ -85,6 +85,8 @@ INSTALL_AI_STATUSLINE="${INSTALL_AI_STATUSLINE:-false}"
 # OpenCode V2 CLI (opt-in, off by default). The config, wrapper, and notifier are
 # file-gated in home/.chezmoiignore; this var gates the isolated binary install.
 INSTALL_AI_OPENCODE="${INSTALL_AI_OPENCODE:-false}"
+INSTALL_AI_OPENCHAMBER="${INSTALL_AI_OPENCHAMBER:-false}"
+[[ "$INSTALL_AI_OPENCHAMBER" != true ]] || INSTALL_AI_OPENCODE=true
 # GitHub Copilot CLI (opt-in, off by default). npm @github/copilot into the
 # ~/.local prefix (scripts/install-copilot.sh). No config to file-gate; this var
 # gates only the binary install.
@@ -116,7 +118,7 @@ main() {
         node_ready=false
     fi
     info "dotfiles installer: platform=$os"
-    info "components: zsh=$INSTALL_ZSH tmux=$INSTALL_TMUX neovim=$INSTALL_NEOVIM git.config=$INSTALL_GIT_CONFIG ai.codecompanion=$INSTALL_AI_CODECOMPANION ai.opencode=$INSTALL_AI_OPENCODE ai.copilot=$INSTALL_AI_COPILOT ai.openviking=$INSTALL_AI_OPENVIKING ai.ssh_mcp=$INSTALL_AI_SSH_MCP notify=$INSTALL_NOTIFY terminal.ghostty=$INSTALL_TERMINAL_GHOSTTY terminal.iterm2=$INSTALL_TERMINAL_ITERM2"
+    info "components: zsh=$INSTALL_ZSH tmux=$INSTALL_TMUX neovim=$INSTALL_NEOVIM git.config=$INSTALL_GIT_CONFIG ai.codecompanion=$INSTALL_AI_CODECOMPANION ai.opencode=$INSTALL_AI_OPENCODE ai.openchamber=$INSTALL_AI_OPENCHAMBER ai.copilot=$INSTALL_AI_COPILOT ai.openviking=$INSTALL_AI_OPENVIKING ai.ssh_mcp=$INSTALL_AI_SSH_MCP notify=$INSTALL_NOTIFY terminal.ghostty=$INSTALL_TERMINAL_GHOSTTY terminal.iterm2=$INSTALL_TERMINAL_ITERM2"
 
     # Confirm before any package-manager mutation. Decline degrades to the same
     # configs-only tail this function already runs for `configs` mode, for THIS
@@ -351,6 +353,6 @@ main() {
 }
 
 export INSTALL_ZSH INSTALL_TMUX INSTALL_NEOVIM INSTALL_NOTIFY INSTALL_AI_CODECOMPANION
-export INSTALL_AI_SSH_MCP INSTALL_AI_CAVEMAN
+export INSTALL_AI_SSH_MCP INSTALL_AI_CAVEMAN INSTALL_AI_OPENCHAMBER
 export INSTALL_AI_STATUSLINE INSTALL_AI_OPENCODE INSTALL_AI_COPILOT INSTALL_AI_OPENVIKING INSTALL_TERMINAL_GHOSTTY INSTALL_TERMINAL_ITERM2
 main "$@"

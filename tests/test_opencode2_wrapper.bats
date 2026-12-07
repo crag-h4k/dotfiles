@@ -210,6 +210,12 @@ arg=--standalone" ]
   [ "$status" -eq 0 ]
   [ "$output" = "prefix=$PREFIX
 arg=$HOME/project" ]
+
+  run "$WRAPPER" -s ses_example
+  [ "$status" -eq 0 ]
+  [ "$output" = "prefix=$PREFIX
+arg=-s
+arg=ses_example" ]
 }
 
 @test "OPENCODE2_BACKGROUND_SERVICE=false opts a launch into a private server" {
@@ -242,6 +248,45 @@ arg=--standalone" ]
   [ "$output" = "prefix=$PREFIX
 arg=--server
 arg=http://127.0.0.1:4096" ]
+}
+
+@test "local web launcher attaches through OpenChamber's shared-service mode" {
+  local web="$HOME/.local/share/openchamber-web/current/bin/openchamber"
+  local launcher="${BATS_TEST_DIRNAME}/../home/dot_local/bin/executable_openchamber-local"
+  local settings="$HOME/.config/openchamber/settings.json"
+  unset OPENCHAMBER_DATA_DIR
+  mkdir -p "${web%/*}" "${settings%/*}"
+  cat >"$WRAPPER" <<'SH'
+#!/bin/sh
+test "$*" = 'service start' && test -z "${OPENCODE_HOST:-}${OPENCODE_PASSWORD:-}"
+SH
+  # Every variable that pins an address or skips the shared lookup is dropped.
+  cat >"$web" <<'SH'
+#!/bin/sh
+set -eu
+test "$*" = 'serve --foreground --host 127.0.0.1 --port 3415'
+test -z "${OPENCODE_HOST:-}${OPENCODE_PORT:-}${OPENCHAMBER_OPENCODE_PORT:-}${OPENCODE_SKIP_START:-}"
+test -z "${OPENCHAMBER_SKIP_OPENCODE_START:-}${OPENCODE_PASSWORD:-}${OPENCODE_SERVER_PASSWORD:-}"
+test "$OPENCODE_BINARY" = "$HOME/.local/bin/opencode2"
+test "$OPENCHAMBER_RELAY_HOST" = off
+SH
+  chmod +x "$web"
+  printf '{"themeId":"x","useGlobalOpenCodeService":true}' >"$settings"
+  run env OPENCODE_HOST=http://example.invalid:1234 OPENCODE_PORT=1234 OPENCODE_SKIP_START=true \
+    OPENCODE_PASSWORD=stale "$launcher" --port 3415
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+
+  # Without shared-service mode OpenChamber would start a second OC2 server.
+  for content in '{"useGlobalOpenCodeService":false}' '[]' ''; do
+    printf '%s' "$content" >"$settings"
+    run "$launcher" --port 3415
+    [ "$status" -ne 0 ]
+  done
+  rm "$settings"
+  run "$launcher" --port 3415
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"shared OC2 service; run chezmoi apply"* ]]
 }
 
 @test "background service variable and subcommands stay unchanged" {

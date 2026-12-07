@@ -323,6 +323,38 @@ STUB
   [ "$(readlink "$prefix/bin/opencode2")" = "$old_cli" ]
 }
 
+@test "OpenChamber activates only the web version in the approved plan" {
+  local home="$BATS_TEST_TMPDIR/home" stubs="$BATS_TEST_TMPDIR/stubs"
+  local plan="$BATS_TEST_TMPDIR/plan" current="$home/.local/share/openchamber-web/current"
+  mkdir -p "$stubs" "$home"
+  printf 'npm\t@openchamber/web\tupdate\tfloating\tnpm\topenchamber\t-\t2.8.2\tversion differs\n' >"$plan"
+  cat >"$stubs/npm" <<'STUB'
+#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then echo 12.0.0; exit; fi
+[ "$1" = install ] && [ "$3" = --prefix ] || exit 1
+prefix=$4
+for spec; do :; done
+[ "$spec" = '@openchamber/web@2.8.2' ]
+mkdir -p "$prefix/bin"
+printf '#!/bin/sh\necho "%s"\n' "${FIXTURE_VERSION:-2.8.2}" >"$prefix/bin/openchamber"
+chmod +x "$prefix/bin/openchamber"
+STUB
+  chmod +x "$stubs/npm"
+  local -a install=(env HOME="$home" PATH="$stubs:$PATH" INSTALL_AI_OPENCHAMBER=true DOTFILES_PACKAGE_PLAN="$plan")
+  run "${install[@]}" DOTFILES_PACKAGES_APPROVED=false bash "$REPO_ROOT/scripts/install-openchamber.sh"
+  [ "$status" -ne 0 ]
+  [ ! -e "$current" ]
+  run "${install[@]}" DOTFILES_PACKAGES_APPROVED=true bash "$REPO_ROOT/scripts/install-openchamber.sh"
+  [ "$status" -eq 0 ]
+  local first
+  first=$(readlink "$current")
+  run "${install[@]}" DOTFILES_PACKAGES_APPROVED=true FIXTURE_VERSION=0.0.1 bash "$REPO_ROOT/scripts/install-openchamber.sh"
+  [ "$status" -ne 0 ]
+  [ "$(readlink "$current")" = "$first" ]
+  [ "$("$current/bin/openchamber" --version)" = 2.8.2 ]
+}
+
 @test "non-OpenCode npm installers run at release age 0 over an inherited cooldown" {
   local home="$BATS_TEST_TMPDIR/age-home" stubs="$BATS_TEST_TMPDIR/age-stubs"
   local age_log="$BATS_TEST_TMPDIR/age-installers.log" plan="$BATS_TEST_TMPDIR/age-plan.tsv"

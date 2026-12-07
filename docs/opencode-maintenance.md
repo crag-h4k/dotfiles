@@ -17,6 +17,13 @@ places.
 - The wrapper owns the isolated CLI entrypoint. An attached client can use a
   different server and filesystem; establish that boundary before claiming the
   repository is missing or changing another checkout.
+- Ordinary TUI launches use the shared service whether or not `ai.openchamber`
+  is selected. Selecting it sets `useGlobalOpenCodeService` and `opencodeBinary`
+  for OpenChamber so the browser and desktop attach to the service the TUI
+  already uses. Open the same project directory in each client.
+  Do not pin OpenChamber with `OPENCODE_HOST`; the service address comes from
+  its registration and can change. Do not copy session databases, provider
+  credentials, or service passwords into chezmoi.
 - Keep generic configuration in source and preserve unmanaged `cli.override.json`,
   `override.zsh`, `remote.env`, and `v2-plugins/local`. Private permissions, provider
   connections, notification bridges, and server routing belong in the overlays.

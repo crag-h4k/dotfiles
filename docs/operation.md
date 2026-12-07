@@ -21,6 +21,7 @@
   - [OpenCode Option word keys](#opencode-option-word-keys)
   - [OpenCode idle locations](#opencode-idle-locations)
   - [OpenCode server plugins](#opencode-server-plugins)
+  - [OpenChamber settings](#openchamber-settings)
 - [Terminal (tmux) behavior](#terminal-tmux-behavior)
   - [Status bar](#status-bar)
 - [Statusline (Claude / Codex)](#statusline-claude--codex)
@@ -1050,6 +1051,30 @@ dotfiles reference, moving any local options into that object, and removing the
 competing entry. A different managed reference requires a source change;
 a disable control does not transfer version ownership. The existing retirement
 of the singular V1 `plugin` key is unchanged.
+
+### OpenChamber settings
+
+With `ai > openchamber` selected, chezmoi merges two keys into
+`~/.config/openchamber/settings.json` through
+`modify_private_settings.json.tmpl`. The OpenChamber desktop app and
+`openchamber-local` both read and rewrite this file, so the merge leaves the rest
+alone and writes the same two-space layout OpenChamber does. An app write
+followed by an apply is not a diff. The target is mode `0600` because the app
+keeps client tokens and an optional UI password in it.
+
+| Class | Keys | On every apply |
+| --- | --- | --- |
+| Enforced | `opencodeBinary` (the managed `~/.local/bin/opencode2`), `useGlobalOpenCodeService` (`true`) | Reset to the managed value |
+| Kept | Everything else, including desktop hosts, tokens, window state, projects, and keys newer releases add | Untouched, in order |
+
+`useGlobalOpenCodeService` is OpenChamber 2.8.0's shared-service mode. With it
+on, OpenChamber attaches to the OC2 background service the TUI uses instead of
+starting its own server. Turning it off in OpenChamber's OpenCode Server settings
+lasts until the next apply. Deselecting the `openchamber` component stops the
+merge; the last values stay in the file until you change them in OpenChamber. A
+file that is not a JSON object, such as one caught mid-write, is left unchanged
+with a warning. Everything else under `~/.config/openchamber` is ignored by
+chezmoi.
 
 ### Ordering
 

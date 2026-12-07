@@ -1,5 +1,8 @@
 # home/.chezmoiignore
 # Agent contracts describe repository work; never deploy them into a home.
+{{ if and (dig "components" "ai" "openchamber" false .) (not (dig "components" "ai" "opencode" false .)) -}}
+{{ fail "ai.openchamber requires ai.opencode; select openchamber in chezmoi init or enable both keys" -}}
+{{ end -}}
 AGENTS.md
 **/AGENTS.md
 {{ if dig "components" "ai" "opencode" false . -}}
@@ -50,6 +53,20 @@ AGENTS.md
 .tmux/conf.d/override.conf
 .tmux/plugins
 .local/share/opencode2
+# The web runtime and OpenChamber's own devices, sessions and credentials stay
+# local. With openchamber selected, settings.json alone is merge-managed.
+.local/share/openchamber-web
+{{ if dig "components" "ai" "openchamber" false . -}}
+.config/openchamber/*
+!.config/openchamber/settings.json
+{{ else -}}
+.config/openchamber
+{{ end -}}
+.local/state/opencode
+.local/share/opencode
+{{ if not (dig "components" "ai" "openchamber" false .) -}}
+.local/bin/openchamber-local
+{{ end -}}
 # OpenViking owns its private configuration, credentials, memory, and runtime.
 .openviking
 .local/share/openviking
