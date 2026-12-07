@@ -128,7 +128,11 @@ macos-option-as-alt = true
 # programs never use. A cmd/super chord is ideal (it does not reach tmux/nvim).
 {{ if eq .chezmoi.os "darwin" -}}
 # Cmd+` toggles the dropdown. (Overrides the macOS "cycle app windows" chord
-# globally; swap to cmd+shift+grave_accent if you want that back.)
+# globally; swap to cmd+shift+grave_accent if you want that back.) While another
+# app holds Secure Input (a focused password field does), macOS feeds no keys to
+# this keybind's event tap. The ghostty-hotkey agent registers the same chord as
+# a Carbon hotkey to catch those presses; change both together, see
+# ~/.local/share/dotfiles/ghostty-hotkey/main.swift.
 keybind = global:cmd+grave_accent=toggle_quick_terminal
 # Zoom the focused split to fill the window (tmux `prefix z` muscle memory).
 keybind = cmd+shift+enter=toggle_split_zoom

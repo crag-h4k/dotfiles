@@ -782,25 +782,67 @@ Control+backtick on Linux. macOS needs Accessibility permission. Linux needs a
 desktop that implements the XDG GlobalShortcuts portal.
 
 On macOS the toggle is a global keybind served by the running Ghostty process,
-so it does nothing until Ghostty is up. A managed LaunchAgent,
-`~/Library/LaunchAgents/io.github.crag-h4k.dotfiles.ghostty.plist`, starts it at
-login with `open -g -b com.mitchellh.ghostty --args --initial-window=false`:
-no window, no focus grab, just the toggle. It loads at the next login. Load it
-now with:
+so it does nothing until Ghostty is up. Ghostty reads global keybinds through an
+event tap, and macOS feeds no keys to any event tap while an app holds Secure
+Input. A focused password field in a browser does exactly that, so
+Command+backtick did nothing while a login page had its password box focused.
+
+A managed LaunchAgent, `io.github.crag-h4k.dotfiles.ghostty-hotkey`, covers both
+gaps. It runs `~/.local/bin/ghostty-hotkey`, which:
+
+- Starts Ghostty at login with `open -g -b com.mitchellh.ghostty --args --initial-window=false`:
+  no window, no focus grab, just the keybind. `open` leaves a running Ghostty
+  alone, and opening Ghostty by hand while it is not running still gives you a
+  normal window.
+- Builds `~/.local/share/dotfiles/ghostty-hotkey/main.swift` with the Command
+  Line Tools' `swiftc` into `~/Library/Caches/io.github.crag-h4k.dotfiles/`
+  when the source has changed, which takes a couple of seconds, then runs it.
+
+That program registers Command+backtick as a Carbon hotkey, which Secure Input
+does not block. Ghostty's keybind still sees every press first and keeps the
+ones it acts on, so the Carbon hotkey only fires for the rest: presses during
+Secure Input, presses while Ghostty is frontmost, and presses while Ghostty is
+not running. It toggles the dropdown with Ghostty's `toggle_quick_terminal`
+AppleScript action. When Ghostty is not running, the press starts it without a
+window and the next press opens the dropdown. Ghostty's AppleScript needs a
+terminal to aim at, and a windowless Ghostty has none until the dropdown has
+opened once, which is why the agent starts Ghostty at login instead of waiting
+for a press.
+
+macOS asks about the agent twice:
+
+- System Settings, General, Login Items & Extensions lists it as
+  `ghostty-hotkey` under Allow in the Background. Leave it on. The agent it
+  replaced ran `/usr/bin/open`, showed up there as `open`, and was easy to switch
+  off by mistake; apply deletes that old plist.
+- The first Carbon press asks whether `ghostty-hotkey` may control Ghostty
+  (Privacy & Security, Automation). Every rebuild is a new ad-hoc signed binary,
+  so macOS asks again after the Swift source changes.
+
+The agent logs to `~/Library/Logs/ghostty-hotkey.log`, one line per Carbon press
+with the time the toggle took. Without the Command Line Tools, including a
+selection `xcode-select -p` still prints after the tools were removed, it logs
+that and exits, and Ghostty's own keybind keeps working everywhere except during
+Secure Input. It also exits if another app already holds Command+backtick as a Carbon
+hotkey. To change the chord, change the Ghostty keybind and the two constants at
+the top of `main.swift` together.
+
+To see whether Secure Input is on right now (no output means it is off):
 
 ```zsh
-launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/io.github.crag-h4k.dotfiles.ghostty.plist
+ioreg -l -w 0 -d 1 -k IOConsoleUsers | grep -o '"kCGSSessionSecureInputPID"=[0-9]*'
 ```
 
-Turn it off without touching the source (launchd remembers this across applies):
+The PID is whichever app was frontmost when Secure Input started, which is not
+always the app holding it.
+
+Turn the agent off without touching the source (launchd remembers this across
+applies):
 
 ```zsh
-launchctl disable "gui/$(id -u)/io.github.crag-h4k.dotfiles.ghostty"
+launchctl bootout "gui/$(id -u)/io.github.crag-h4k.dotfiles.ghostty-hotkey"
+launchctl disable "gui/$(id -u)/io.github.crag-h4k.dotfiles.ghostty-hotkey"
 ```
-
-The flag applies only to the launch the agent performs. If Ghostty is already
-running, `open` leaves it alone, and opening Ghostty by hand while it is not
-running gives you a normal window.
 
 Native autohide is off on macOS. Ghostty's `quick-terminal-autohide` hides the
 dropdown on any loss of key focus, and system helpers such as Notification
@@ -831,7 +873,7 @@ hide the dropdown, because the script ignores Ghostty's own activations.
 Load both agents now instead of waiting for the next login:
 
 ```zsh
-for label in ghostty ghostty-quick-hide; do
+for label in ghostty-hotkey ghostty-quick-hide; do
   launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/io.github.crag-h4k.dotfiles.$label.plist
 done
 ```

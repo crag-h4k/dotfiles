@@ -67,6 +67,7 @@ repos:
           (?x)^(
             .*\.tmpl$|
             home/dot_zsh/.*|
+            home/dot_local/bin/executable_ghostty-hotkey|
             home/dot_local/bin/executable_opencode2|
             home/dot_tmux/bin/executable_tpm-local-policy
           )$
@@ -207,7 +208,7 @@ repos:
         # these files have no syntax gate at all. Templates are skipped: they are
         # not valid zsh until chezmoi renders them. scripts/validate-templates.sh
         # renders home/dot_zshenv.tmpl and runs zsh -n on the result.
-        files: ^home/(dot_zshrc|dot_zsh/(aliases|custom/.*\.(zsh|zsh-theme))|dot_local/bin/executable_opencode2|dot_tmux/bin/executable_tpm-local-policy)$
+        files: ^home/(dot_zshrc|dot_zsh/(aliases|custom/.*\.(zsh|zsh-theme))|dot_local/bin/executable_(ghostty-hotkey|opencode2)|dot_tmux/bin/executable_tpm-local-policy)$
         exclude: \.tmpl$
 
       - id: typescript-syntax
@@ -323,6 +324,15 @@ repos:
         additional_dependencies: ['bats@1.13.0']
         pass_filenames: false
         files: ^(home/(dot_local/bin/executable_git-wt|\.chezmoiignore)|tests/test_git_wt\.bats)$
+
+      - id: bats-ghostty-hotkey
+        name: bats (Ghostty quick-terminal hotkey agent)
+        entry: bats
+        args: [tests/test_ghostty_hotkey.bats]
+        language: node
+        additional_dependencies: ['bats@1.13.0']
+        pass_filenames: false
+        files: ^(home/(\.chezmoi(ignore|remove)|dot_config/ghostty/config\.tmpl|dot_local/(bin/executable_ghostty-hotkey|share/dotfiles/ghostty-hotkey/.*)|Library/LaunchAgents/io\.github\.crag-h4k\.dotfiles\.ghostty-hotkey\.plist\.tmpl)|tests/test_ghostty_hotkey\.bats)$
 
       - id: test-ctty-run
         name: python (terminal test deadlines)

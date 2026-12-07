@@ -1,0 +1,67 @@
+#!/bin/zsh
+# home/dot_local/bin/executable_ghostty-hotkey
+# Runs as the io.github.crag-h4k.dotfiles.ghostty-hotkey login agent (macOS).
+#
+# 1. Starts Ghostty in the background with no window, so its own
+#    `global:cmd+grave_accent` keybind works from login on. `open` leaves an
+#    already running Ghostty alone.
+# 2. Builds the Carbon hotkey fallback (~/.local/share/dotfiles/ghostty-hotkey/
+#    main.swift) with the Command Line Tools when the source has changed, then
+#    runs it. The fallback catches Cmd+` while another app holds Secure Input,
+#    which silences Ghostty's own keybind; main.swift explains the split.
+#
+# The build lives in ~/Library/Caches. Each rebuild is a new ad-hoc signed
+# binary, so macOS asks once more whether it may control Ghostty.
+#
+# Exit 0 means "nothing useful to run": the agent restarts only after a failure,
+# so a host without the Command Line Tools does not loop.
+
+emulate -L zsh
+setopt no_unset pipe_fail
+
+source_file=$HOME/.local/share/dotfiles/ghostty-hotkey/main.swift
+cache=$HOME/Library/Caches/io.github.crag-h4k.dotfiles/ghostty-hotkey
+binary=$cache/ghostty-hotkey
+no_fallback="Ghostty's own keybind still works, except while Secure Input is on"
+
+log() { print -r -- "$(date +%H:%M:%S) $*" }
+
+open -g -b com.mitchellh.ghostty --args --initial-window=false ||
+    log "could not start Ghostty"
+
+if [[ ! -r $source_file ]]; then
+    log "missing $source_file; $no_fallback"
+    exit 0
+fi
+
+# Without developer tools, xcrun opens the installer dialog. xcode-select -p
+# only fails when nothing was ever selected; it still prints a selection whose
+# folder was deleted, so require the folder too.
+developer_dir=$(xcode-select -p 2>/dev/null)
+if [[ -z $developer_dir || ! -d $developer_dir ]]; then
+    log "no Command Line Tools (xcode-select --install); $no_fallback"
+    exit 0
+fi
+
+want=$(shasum -a 256 < $source_file) || exit 0
+want=${want%% *}
+have=
+[[ -r $cache/source.sha256 ]] && have=$(< $cache/source.sha256)
+
+if [[ ! -x $binary || $have != $want ]]; then
+    mkdir -p $cache
+    log "building $binary"
+    if xcrun swiftc -O -o $binary.new $source_file; then
+        mv -f $binary.new $binary
+        print -r -- $want > $cache/source.sha256
+    else
+        rm -f $binary.new
+        if [[ ! -x $binary ]]; then
+            log "build failed; $no_fallback"
+            exit 0
+        fi
+        log "build failed; running the previous build"
+    fi
+fi
+
+exec $binary
