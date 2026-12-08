@@ -213,7 +213,6 @@ class UpgradeTest(unittest.TestCase):
 
             def __init__(inner):
                 inner.process = None
-                inner.start_version("0.5.1.1")
 
             def start_version(inner, version):
                 inner.process = subprocess.Popen(
@@ -221,15 +220,17 @@ class UpgradeTest(unittest.TestCase):
                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 )
                 deadline = time.monotonic() + 10
+                last_error = None
                 while time.monotonic() < deadline:
                     if inner.process.poll() is not None:
-                        raise RuntimeError("fixture service exited")
+                        raise RuntimeError("fixture service exited: " + inner.process.stderr.read().decode())
                     try:
-                        with urllib.request.urlopen(f"http://127.0.0.1:{port}/ready", timeout=0.2):
+                        with self.upgrade.LOOPBACK_OPENER.open(f"http://127.0.0.1:{port}/ready", timeout=0.2):
                             return
-                    except OSError:
+                    except OSError as error:
+                        last_error = error
                         time.sleep(0.02)
-                raise TimeoutError("fixture service did not start")
+                raise TimeoutError(f"fixture service did not start: {last_error}") from last_error
 
             def stop(inner):
                 inner.process.terminate()
@@ -252,8 +253,16 @@ class UpgradeTest(unittest.TestCase):
 
         service = ProcessService()
         self.addCleanup(service.close)
+        proxy = socket.socket()
+        self.addCleanup(proxy.close)
+        proxy.bind(("127.0.0.1", 0))
+        proxy_url = f"http://127.0.0.1:{proxy.getsockname()[1]}"
+        proxy_opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url}))
         module = self.upgrade
         with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(urllib.request, "_opener", proxy_opener))
+            stack.enter_context(patch.object(urllib.request, "proxy_bypass", return_value=False))
+            service.start_version("0.5.1.1")
             stack.enter_context(patch.object(module, "controller", return_value=self.ctl))
             stack.enter_context(patch.object(module, "validate_candidate_config"))
             stack.enter_context(patch.object(module, "inspect_service", return_value=service))

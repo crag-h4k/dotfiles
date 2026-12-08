@@ -1,3 +1,4 @@
+# scripts/openviking-upgrade.py
 """Back up a stopped local OpenViking store before activating a staged release."""
 
 import argparse
@@ -30,6 +31,7 @@ import uuid
 LABEL = "io.github.crag-h4k.dotfiles.openviking"
 UNIT = "dotfiles-openviking.service"
 TIMEOUT = 90
+LOOPBACK_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 class WorkspaceBusy(RuntimeError):
@@ -480,7 +482,7 @@ def set_current(current, target):
 def verify_started(current, port, version):
     def ready():
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/ready", timeout=2) as response:
+            with LOOPBACK_OPENER.open(f"http://127.0.0.1:{port}/ready", timeout=2) as response:
                 return json.load(response).get("status") == "ready"
         except (OSError, ValueError):
             return False
@@ -493,7 +495,7 @@ def verify_started(current, port, version):
 
 
 def service_version(port):
-    with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3) as response:
+    with LOOPBACK_OPENER.open(f"http://127.0.0.1:{port}/health", timeout=3) as response:
         value = json.load(response).get("version")
     if not isinstance(value, str) or not value:
         raise RuntimeError("the running OpenViking server did not report its version")

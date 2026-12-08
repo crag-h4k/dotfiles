@@ -639,6 +639,8 @@ user service, and waits for shutdown. It locks the workspace, makes a private
 verified backup under `~/openviking-backups/`, then switches the runtime and
 restarts only a service that was running. An inactive service stays inactive.
 The package plan discloses the backup and possible restart before approval.
+Version and readiness checks connect directly to loopback without using HTTP
+proxies.
 
 Each backup contains a private manifest with source paths and SHA-256 checksums.
 Configured external local workspaces and client/server configuration files are
