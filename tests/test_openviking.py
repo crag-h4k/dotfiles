@@ -652,7 +652,7 @@ class OpenVikingInstallerTest(unittest.TestCase):
                                   capture_output=True, text=True)
 
     def test_exact_release_versions_with_three_or_four_components_pass_validation(self):
-        for version in ("0.4.23", "0.5.1.1"):
+        for version in ("0.4.23", "0.5.1.1", "0.5.8"):
             self.assertNotIn("exact release version", self.run_installer(version).stderr)
 
     def test_floating_and_malformed_versions_are_refused_before_any_install(self):

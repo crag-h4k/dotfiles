@@ -26,6 +26,7 @@ def main():
         groups.append("openviking")
 
     processes = []
+    finished = {group: threading.Event() for group in groups}
     lock = threading.Lock()
     output_lock = threading.Lock()
     stopped = threading.Event()
@@ -39,29 +40,32 @@ def main():
     with tempfile.TemporaryDirectory(prefix="dotfiles-runtimes-") as directory:
         def install(group):
             result = Path(directory) / group
-            with lock:
-                if stopped.is_set():
+            try:
+                with lock:
+                    if stopped.is_set():
+                        return (0, 1, 0)
+                    proc = subprocess.Popen(
+                        ["bash", str(worker), group, str(result)],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        text=True, errors="replace", start_new_session=True,
+                    )
+                    processes.append((group, proc))
+                with proc.stdout:
+                    for line in proc.stdout:
+                        with output_lock:
+                            print(f"[{group}] {line.rstrip()}", flush=True)
+                status = proc.wait()
+                with lock:
+                    processes.remove((group, proc))
+                if status != 0 or not result.exists():
+                    print(f"WARN: {group} exited without a complete result (exit={status})", flush=True)
                     return (0, 1, 0)
-                proc = subprocess.Popen(
-                    ["bash", str(worker), group, str(result)],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    text=True, errors="replace", start_new_session=True,
-                )
-                processes.append(proc)
-            with proc.stdout:
-                for line in proc.stdout:
-                    with output_lock:
-                        print(f"[{group}] {line.rstrip()}", flush=True)
-            status = proc.wait()
-            with lock:
-                processes.remove(proc)
-            if status != 0 or not result.exists():
-                print(f"WARN: {group} exited without a complete result (exit={status})", flush=True)
-                return (0, 1, 0)
-            counts = tuple(int(value) for value in result.read_text().split())
-            if len(counts) != 3 or any(value < 0 for value in counts):
-                raise ValueError(f"invalid package result from {group}")
-            return counts
+                counts = tuple(int(value) for value in result.read_text().split())
+                if len(counts) != 3 or any(value < 0 for value in counts):
+                    raise ValueError(f"invalid package result from {group}")
+                return counts
+            finally:
+                finished[group].set()
 
         executor = ThreadPoolExecutor(max_workers=jobs)
         try:
@@ -69,9 +73,15 @@ def main():
             counts = [future.result() for future in futures]
         except BaseException:
             stopped.set()
-            # Each group owns its process group, including npm and verification children.
             with lock:
-                for proc in processes:
+                active = processes[:]
+            for group, proc in active:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM if group == "openviking" else signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            for group, proc in active:
+                if group == "openviking" and not finished[group].wait(timeout=120):
                     try:
                         os.killpg(proc.pid, signal.SIGKILL)
                     except ProcessLookupError:

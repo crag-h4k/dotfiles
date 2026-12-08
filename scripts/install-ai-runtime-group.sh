@@ -54,7 +54,7 @@ case "$group" in
     openviking)
         target=$(package_target uv-tool openviking)
         package_action_try uv-tool openviking "OpenViking isolated Python environment" \
-            env OPENVIKING_VERSION="${target:-${OPENVIKING_VERSION:-0.5.1.1}}" \
+            env OPENVIKING_VERSION="${target:-${OPENVIKING_VERSION:-0.5.8}}" \
             bash "$SCRIPT_DIR/install-openviking.sh" || true
         ;;
     *) die "unknown runtime group: $group" ;;

@@ -17,7 +17,10 @@ setup() {
   cat >"$STUBS/curl" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$CURL_LOG"
-[[ "${CURL_READY:-false}" == true ]]
+[[ "${CURL_READY:-false}" == true ]] || exit 1
+if [[ "$*" == *"/health"* ]]; then
+  printf '{"version":"%s"}\n' "${OV_SERVER_VERSION:-0.5.8}"
+fi
 EOF
   chmod +x "$STUBS/curl"
 }
@@ -27,9 +30,14 @@ run_notice() {
 }
 
 write_openviking_config() {
-  mkdir -p "$TEST_HOME/.openviking"
+  mkdir -p "$TEST_HOME/.openviking" "$TEST_HOME/.local/bin"
   printf '{}\n' >"$TEST_HOME/.openviking/ov.conf"
   printf '{"url": "http://127.0.0.1:1933/", "api_key": "fixture-secret"}\n' >"$TEST_HOME/.openviking/ovcli.conf"
+  cat >"$TEST_HOME/.local/bin/openvikingctl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${OV_CLI_VERSION:-0.5.8}"
+EOF
+  chmod +x "$TEST_HOME/.local/bin/openvikingctl"
 }
 
 write_caveman_settings() {
@@ -73,6 +81,64 @@ write_caveman_settings() {
 
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+@test "ready OpenViking warns when its runtime and server differ" {
+  write_openviking_config
+  mkdir -p "$TEST_HOME/.local/bin"
+  cat >"$TEST_HOME/.local/bin/openvikingctl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$OV_CLI_VERSION"
+EOF
+  chmod +x "$TEST_HOME/.local/bin/openvikingctl"
+
+  run_notice INSTALL_AI_OPENVIKING=true CURL_READY=true OV_CLI_VERSION=0.5.8 OV_SERVER_VERSION=0.5.1.1
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"runtime 0.5.8 and server 0.5.1.1 differ"* ]]
+  [[ "$output" == *"Back up the store before restarting"* ]]
+  [[ "$output" != *fixture-secret* ]]
+}
+
+@test "ready OpenViking with matching runtime and server versions is quiet" {
+  write_openviking_config
+  mkdir -p "$TEST_HOME/.local/bin"
+  cat >"$TEST_HOME/.local/bin/openvikingctl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$OV_CLI_VERSION"
+EOF
+  chmod +x "$TEST_HOME/.local/bin/openvikingctl"
+
+  run_notice INSTALL_AI_OPENVIKING=true CURL_READY=true OV_CLI_VERSION=0.5.8 OV_SERVER_VERSION=0.5.8
+
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "ready OpenViking reports when version comparison is unavailable" {
+  write_openviking_config
+  mkdir -p "$TEST_HOME/.local/bin"
+  cat >"$TEST_HOME/.local/bin/openvikingctl" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+  chmod +x "$TEST_HOME/.local/bin/openvikingctl"
+
+  run_notice INSTALL_AI_OPENVIKING=true CURL_READY=true OV_SERVER_VERSION=0.5.8
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"versions could not be compared"* ]]
+  [[ "$output" != *fixture-secret* ]]
+}
+
+@test "ready OpenViking reports a missing managed controller" {
+  write_openviking_config
+  rm "$TEST_HOME/.local/bin/openvikingctl"
+
+  run_notice INSTALL_AI_OPENVIKING=true CURL_READY=true
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"managed runtime controller is unavailable"* ]]
 }
 
 @test "Caveman without a private route points to init" {

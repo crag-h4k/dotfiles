@@ -153,6 +153,13 @@ repos:
         pass_filenames: false
         files: ^(home/(\.chezmoi(ignore|\.toml\.tmpl)|dot_local/(bin/executable_openvikingctl|share/dotfiles/openviking/.*)|Library/LaunchAgents/.*openviking.*|dot_config/systemd/user/dotfiles-openviking\.service)|scripts/(install-openviking\.sh|benchmark-openviking\.py)|tests/(test_openviking\.py|openviking-deployment-smoke\.py|fixtures/openviking/.*))$
 
+      - id: test-openviking-upgrade
+        name: python (guarded OpenViking upgrades)
+        entry: python3 -m unittest tests/test_openviking_upgrade.py
+        language: system
+        pass_filenames: false
+        files: ^(scripts/(install-openviking\.sh|openviking-upgrade\.py)|home/dot_local/bin/executable_openvikingctl|tests/test_openviking_upgrade\.py)$
+
       - id: test-openviking-import
         name: python (OpenViking reviewed-history import)
         entry: python3 -m unittest tests/test_openviking_import.py
