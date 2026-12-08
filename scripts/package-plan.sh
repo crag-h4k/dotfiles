@@ -28,7 +28,7 @@ INSTALL_TERMINAL_ITERM2="${INSTALL_TERMINAL_ITERM2:-false}"
 OPENCODE2_VERSION="${OPENCODE2_VERSION:-latest}"
 COPILOT_VERSION="${COPILOT_VERSION:-prerelease}"
 PREK_VERSION="${PREK_VERSION:-0.5.4}"
-OPENVIKING_VERSION="${OPENVIKING_VERSION:-0.5.1.1}"
+OPENVIKING_VERSION="${OPENVIKING_VERSION:-0.5.8}"
 _plan_mode="${1:---records}"
 _status_result=planned
 _brew_inventory_loaded=0
@@ -582,6 +582,9 @@ _display() {
                 printf '  %s%s [%s] - %s%s\n' "$tcolor" "$name" "$policy" "$origin" "$c_rst"
                 if [[ -n "${reason:-}" && "$reason" != - ]]; then
                     printf '    %s -> %s (%s)\n' "${current:--}" "${candidate:--}" "$reason"
+                fi
+                if [[ "$source" == uv-tool && "$name" == openviking ]]; then
+                    printf '    Existing state will be backed up; a running managed service will be restarted.\n'
                 fi
             done
         done

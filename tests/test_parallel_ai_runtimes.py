@@ -15,9 +15,14 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ("opencode2", "copilot", "ssh-mcp", "caveman", "openviking")
 NAMES = ("@opencode/cli", "@github/copilot", "ssh-mcp", "@caveman-ai/cli", "openviking")
-LEAF = '''import json, os, pathlib, sys, time
+LEAF = '''import json, os, pathlib, signal, sys, time
 name = sys.argv[1]
 root = pathlib.Path(os.environ["TEST_ROOT"])
+if name == "openviking" and os.environ.get("TEST_OPENVIKING_CLEANUP") == "true":
+    def cleanup(_signum, _frame):
+        (root / "openviking-cleaned").write_text("finished")
+        sys.exit(0)
+    signal.signal(signal.SIGTERM, cleanup)
 if os.environ.get("TEST_REQUIRE_BOOTSTRAP") == "true" and not (root / "node-ready").exists():
     sys.exit(91)
 start = time.monotonic()
@@ -161,6 +166,27 @@ class ParallelRuntimesTest(unittest.TestCase):
             proc.send_signal(signal.SIGTERM)
             proc.communicate(timeout=5)
             self.assertEqual(proc.returncode, 130)
+            self.assertFalse(self.result.exists())
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+
+    def test_termination_allows_openviking_to_finish_cleanup(self):
+        proc = subprocess.Popen(
+            [sys.executable, str(self.scripts / "install-ai-runtimes.py"), str(self.result)],
+            env={**self.env, "TEST_HANG": "true", "TEST_OPENVIKING_CLEANUP": "true"},
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        try:
+            deadline = time.monotonic() + 5
+            while len(list(self.root.glob("*.pids"))) != 3:
+                self.assertLess(time.monotonic(), deadline, "workers did not start")
+                time.sleep(0.01)
+            proc.send_signal(signal.SIGTERM)
+            proc.communicate(timeout=5)
+            self.assertEqual(proc.returncode, 130)
+            self.assertEqual((self.root / "openviking-cleaned").read_text(), "finished")
             self.assertFalse(self.result.exists())
         finally:
             if proc.poll() is None:

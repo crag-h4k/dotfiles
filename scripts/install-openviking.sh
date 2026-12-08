@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
 [[ "${INSTALL_AI_OPENVIKING:-false}" == true ]] || exit 0
-OPENVIKING_VERSION="${OPENVIKING_VERSION:-0.5.1.1}"
+OPENVIKING_VERSION="${OPENVIKING_VERSION:-0.5.8}"
 OPENVIKING_INSTALL_ROOT=$(openviking_install_root)
 [[ "$OPENVIKING_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || die "OpenViking requires an exact release version"
 command -v uv >/dev/null 2>&1 || die "OpenViking requires uv; install the approved package first"
@@ -64,19 +64,8 @@ else
     uv pip install --python "$stage/bin/python" --only-binary :all: "openviking==$OPENVIKING_VERSION"
     healthy "$stage/bin/python" || die "OpenViking import verification failed; previous runtime remains active"
     "$stage/bin/openviking-server" --help >/dev/null
-    python3 - "$stage" "$OPENVIKING_INSTALL_ROOT/current" <<'PY'
-import os
-import sys
-import uuid
-from pathlib import Path
-
-stage, current = map(Path, sys.argv[1:])
-if current.exists() and not current.is_symlink():
-    raise SystemExit("Refusing to replace a non-symlink OpenViking runtime")
-temporary = current.with_name(".current-" + uuid.uuid4().hex)
-temporary.symlink_to(stage.resolve(), target_is_directory=True)
-os.replace(temporary, current)
-PY
+    "$OPENVIKING_PYTHON" "$SCRIPT_DIR/openviking-upgrade.py" \
+        "$stage" "$OPENVIKING_INSTALL_ROOT/current" "$OPENVIKING_VERSION"
 fi
 
 # This installer-owned location record is private runtime metadata, not ov.conf.

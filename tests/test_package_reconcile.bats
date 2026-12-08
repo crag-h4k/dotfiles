@@ -235,6 +235,26 @@ STUB
   [ "$status" -eq 0 ]
 }
 
+@test "changing OpenViking upgrade or runtime orchestration invalidates approval" {
+  local fixture="$BATS_TEST_TMPDIR/signature"
+  mkdir -p "$fixture/scripts" "$fixture/home/dot_config/opencode"
+  cp "$ROOT/scripts/common.sh" "$ROOT/scripts/package-plan.sh" "$ROOT/scripts/package-resolve.sh" \
+    "$ROOT/scripts/openviking-upgrade.py" "$ROOT/scripts/install-ai-runtime-group.sh" \
+    "$ROOT/scripts/install-ai-runtimes.py" "$fixture/scripts/"
+  cp "$ROOT/home/dot_config/opencode/npm-candidate.sh" "$fixture/home/dot_config/opencode/"
+  run bash -c '
+    source "$1/scripts/common.sh"
+    previous=$(package_plan_signature)
+    for file in openviking-upgrade.py install-ai-runtime-group.sh install-ai-runtimes.py; do
+      printf "\n# fixture change\n" >>"$1/scripts/$file"
+      current=$(package_plan_signature)
+      [[ "$previous" != "$current" ]] || exit 1
+      previous=$current
+    done
+  ' _ "$fixture"
+  [ "$status" -eq 0 ]
+}
+
 @test "automatic log records a configuration-only run and viewing it does no work" {
   run env DOTFILES_INSTALL_MODE=configs INSTALL_ZSH=false INSTALL_TMUX=false INSTALL_NEOVIM=false \
     INSTALL_GIT_CONFIG=false INSTALL_TERMINAL_ITERM2=false bash "$ROOT/scripts/install.sh"

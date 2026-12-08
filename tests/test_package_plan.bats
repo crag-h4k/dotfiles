@@ -4,6 +4,28 @@
 
 PLANNER="${BATS_TEST_DIRNAME}/../scripts/package-plan.sh"
 
+@test "OpenViking plan uses the pinned release and honors an override" {
+  for os in macos debian; do
+    run env -u OPENVIKING_VERSION DOTFILES_PLAN_OS="$os" DOTFILES_PLAN_ASSUME_MISSING=1 \
+      INSTALL_AI_OPENVIKING=true bash "$PLANNER" --records
+    [ "$status" -eq 0 ]
+    [[ "$output" == *$'uv-tool\topenviking\tplanned\tpinned:0.5.8\t'* ]]
+
+    run env DOTFILES_PLAN_OS="$os" DOTFILES_PLAN_ASSUME_MISSING=1 \
+      INSTALL_AI_OPENVIKING=true OPENVIKING_VERSION=0.5.7 bash "$PLANNER" --records
+    [ "$status" -eq 0 ]
+    [[ "$output" == *$'uv-tool\topenviking\tplanned\tpinned:0.5.7\t'* ]]
+  done
+}
+
+@test "OpenViking package approval discloses backup and service restart" {
+  local plan="${BATS_TEST_TMPDIR}/openviking-plan"
+  printf '%s\n' $'uv-tool\topenviking\tupdate\tpinned:0.5.8\torigin\tprobe\t0.5.1.1\t0.5.8\tversion differs' >"$plan"
+  run bash "$PLANNER" --display-file "$plan"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Existing state will be backed up; a running managed service will be restarted."* ]]
+}
+
 @test "OpenCode bundles floating SSH MCP, pinned Caveman, and Node on both platforms" {
   for os in macos debian; do
     run env DOTFILES_PLAN_OS="$os" DOTFILES_PLAN_ASSUME_MISSING=1 \

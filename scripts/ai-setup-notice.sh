@@ -25,7 +25,7 @@ print(str(value).lower() if isinstance(value, bool) else str(value).rstrip("/"))
 }
 
 check_openviking() {
-    local url
+    local url installed server
     if [[ ! -f "$HOME/.openviking/ov.conf" || ! -f "$HOME/.openviking/ovcli.conf" ]]; then
         notice "OpenViking is selected but not set up. Run $LOCAL_BIN/openvikingctl setup; see $DOCS_DIR/openviking.md"
         return
@@ -33,6 +33,19 @@ check_openviking() {
     if ! url=$(json_field "$HOME/.openviking/ovcli.conf" url) ||
         ! curl --fail --silent --max-time 3 "$url/ready" >/dev/null 2>&1; then
         notice "OpenViking is configured but its service is not ready. Run $LOCAL_BIN/openvikingctl enable; see $DOCS_DIR/openviking.md"
+        return
+    fi
+    if [[ ! -x "$LOCAL_BIN/openvikingctl" ]]; then
+        notice "OpenViking is ready but its managed runtime controller is unavailable; see $DOCS_DIR/openviking.md"
+        return
+    fi
+    installed=$("$LOCAL_BIN/openvikingctl" version 2>/dev/null) || installed=""
+    server=$(curl --fail --silent --max-time 3 "$url/health" 2>/dev/null |
+        python3 -c 'import json,sys; print(json.load(sys.stdin).get("version", ""))' 2>/dev/null) || server=""
+    if [[ -z "$installed" || -z "$server" ]]; then
+        notice "OpenViking is ready but its runtime and service versions could not be compared; see $DOCS_DIR/openviking.md"
+    elif [[ "$installed" != "$server" ]]; then
+        notice "OpenViking runtime $installed and server $server differ. Back up the store before restarting; see $DOCS_DIR/openviking.md"
     fi
 }
 
