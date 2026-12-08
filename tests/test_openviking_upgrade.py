@@ -179,8 +179,10 @@ class UpgradeTest(unittest.TestCase):
 
     def test_running_process_releases_lock_before_backup_and_restarts_new_release(self):
         server = self.root / "server.py"
+        # HTTPServer resolves 127.0.0.1 between bind() and listen(). That reverse
+        # lookup can stall for 30 seconds on macOS 15 runners, so skip it.
         server.write_text(
-            "import fcntl, json, sys\n"
+            "import fcntl, json, socketserver, sys\n"
             "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
             "lock = open(sys.argv[1], 'a+')\n"
             "fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
@@ -189,7 +191,9 @@ class UpgradeTest(unittest.TestCase):
             " def do_GET(self):\n"
             "  body = json.dumps({'status':'ready', 'version':sys.argv[3]}).encode()\n"
             "  self.send_response(200); self.end_headers(); self.wfile.write(body)\n"
-            "HTTPServer(('127.0.0.1', int(sys.argv[2])), Handler).serve_forever()\n"
+            "class Server(HTTPServer):\n"
+            " def server_bind(self): socketserver.TCPServer.server_bind(self)\n"
+            "Server(('127.0.0.1', int(sys.argv[2])), Handler).serve_forever()\n"
         )
         for release in (self.old, self.stage):
             binary = release / "bin/ov"
