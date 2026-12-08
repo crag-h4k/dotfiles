@@ -1,3 +1,4 @@
+# tests/test_openviking_upgrade.py
 """Guarded OpenViking upgrades against disposable stores and service stubs."""
 
 import contextlib
@@ -58,7 +59,7 @@ class UpgradeTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.home = self.root / "home"
         self.private = self.home / ".openviking"
         self.workspace = self.private / "data"
@@ -151,6 +152,30 @@ class UpgradeTest(unittest.TestCase):
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), manifest["archives"][0]["sha256"])
         with tarfile.open(archive) as saved:
             self.assertEqual(saved.extractfile(".openviking/data/fact.txt").read(), b"original memory")
+
+    def test_upgrade_with_symlinked_home_parent_preserves_and_records_state(self):
+        alias = self.root / "linked-home"
+        alias.symlink_to(self.home, target_is_directory=True)
+        self.home = alias
+        self.private = self.home / ".openviking"
+        self.workspace = self.private / "data"
+        self.config = self.private / "ov.conf"
+        self.client = self.private / "ovcli.conf"
+        self.runtime = self.home / "runtime"
+        self.old = self.runtime / "releases/0.5.1.1.old"
+        self.stage = self.runtime / "releases/0.5.8.new"
+        self.current = self.runtime / "current"
+        self.ctl.HOME = self.home
+        self.ctl.PRIVATE = self.private
+        os.environ["HOME"] = str(self.home)
+
+        self.run_upgrade()
+
+        self.assertEqual(self.current.resolve(), self.stage.resolve())
+        self.assertEqual((self.workspace / "fact.txt").read_text(), "original memory")
+        manifest = json.loads((self.backup() / "manifest.json").read_text())
+        self.assertEqual(manifest["previous_runtime"], str(self.old.resolve()))
+        self.assertEqual({row["source"] for row in manifest["archives"]}, {str(self.private.resolve())})
 
     def test_running_process_releases_lock_before_backup_and_restarts_new_release(self):
         server = self.root / "server.py"
@@ -753,7 +778,7 @@ class InstallerIntegrationTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.home = self.root / "home"
         self.home.mkdir()
         self.runtime = self.root / "runtime"
@@ -821,6 +846,26 @@ class InstallerIntegrationTest(unittest.TestCase):
         self.assertEqual((self.runtime / "current").resolve(), old)
         self.assertEqual((data / "fact.txt").read_text(), "preserve")
         self.assertFalse((self.home / ".openviking/runtime.json").exists())
+
+
+class FixturePathTest(unittest.TestCase):
+    def test_upgrade_fixtures_under_symlinked_temp_parent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "target"
+            target.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(target, target_is_directory=True)
+            env = dict(os.environ, TMPDIR=str(alias), PYTHONDONTWRITEBYTECODE="1")
+            result = subprocess.run(
+                [sys.executable, "-m", "unittest",
+                 "tests.test_openviking_upgrade.UpgradeTest.test_running_service_is_drained_backed_up_switched_and_restarted",
+                 "tests.test_openviking_upgrade.UpgradeTest.test_workspace_tilde_is_resolved_without_creating_data",
+                 "tests.test_openviking_upgrade.UpgradeTest.test_external_workspace_is_backed_up_separately",
+                 "tests.test_openviking_upgrade.InstallerIntegrationTest.test_fresh_installer_invokes_guard_and_activates_stage"],
+                cwd=REPO, env=env, capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

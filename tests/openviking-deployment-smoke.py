@@ -130,7 +130,7 @@ def main():
         capture_output=True, text=True, timeout=600,
     )
     if imports.returncode:
-        raise ValueError("import tests failed against the installed runtime:\n" + imports.stderr[-2000:])
+        raise ValueError("import tests failed against the installed runtime:\n" + imports.stderr)
     print("OpenViking history, memory, import, and upgrade tests passed against the installed runtime")
 
 
