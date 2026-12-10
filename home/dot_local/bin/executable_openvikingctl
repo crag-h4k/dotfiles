@@ -313,6 +313,123 @@ def service(action):
         raise ValueError("OpenViking user-service wiring supports macOS and Linux")
 
 
+def service_running():
+    if platform.system() == "Darwin":
+        result = command(["launchctl", "print", "gui/" + str(os.getuid()) + "/" + LABEL], check=False, capture=True)
+        return result.returncode == 0 and "state = running" in result.stdout
+    if platform.system() == "Linux":
+        return command(["systemctl", "--user", "is-active", "--quiet", UNIT], check=False).returncode == 0
+    return False
+
+
+def wait_ready(port, timeout=60):
+    opener = urllib.request.build_opener(NoRedirect())
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            with opener.open("http://127.0.0.1:" + str(port) + "/ready", timeout=5) as response:
+                if response.status == 200:
+                    return True
+        except OSError:
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(1)
+
+
+MCP_NAME = "openviking"
+
+
+def opencode_api(binary, method, path):
+    result = subprocess.run([binary, "api", method, path], capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        raise OSError("opencode api " + method + " failed")
+    return json.loads(result.stdout) if result.stdout.strip() else None
+
+
+def opencode_location(directory):
+    return "?location[directory]=" + urllib.parse.quote(directory, safe="/")
+
+
+def opencode_mcp_status(binary, directory):
+    servers = opencode_api(binary, "get", "/api/mcp" + opencode_location(directory))["data"]
+    return next((item.get("status", {}).get("status") for item in servers if item.get("name") == MCP_NAME), None)
+
+
+def reconnect_opencode_mcp(attempts=5):
+    """Reconnect the MCP server in every loaded OpenCode location that lost it.
+
+    Returns None when OpenCode's service is not running, else (attempted, failed).
+    A restart drops the stream, OpenCode keeps each location's connection state
+    separately, and its default location is not the caller's directory.
+    """
+    binary = opencode_binary()
+    if not binary:
+        return None
+    status = subprocess.run([binary, "service", "status"], capture_output=True, text=True, timeout=30)
+    if status.returncode != 0 or not status.stdout.startswith("http"):
+        return None
+    try:
+        directories = [item["directory"] for item in opencode_api(binary, "get", "/api/debug/location")]
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        return None
+    pending = []
+    failed = []
+    for directory in directories:
+        try:
+            if opencode_mcp_status(binary, directory) in (None, "connected", "disabled"):
+                continue
+            opencode_api(binary, "post", "/api/experimental/mcp/" + MCP_NAME + "/connect" + opencode_location(directory))
+            pending.append(directory)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+            failed.append(directory)
+    waiting = list(pending)
+    for attempt in range(attempts):
+        still = []
+        for directory in waiting:
+            try:
+                if opencode_mcp_status(binary, directory) != "connected":
+                    still.append(directory)
+            except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+                still.append(directory)
+        waiting = still
+        if not waiting or attempt == attempts - 1:
+            break
+        time.sleep(2)
+    return len(pending) + len(failed), failed + waiting
+
+
+def rotate_root_key():
+    config = server_config()
+    config["server"]["root_api_key"] = secrets.token_urlsafe(32)
+    write_private(config_path(), config, replace=True)
+    print("Rotated the root API key; no key printed")
+    if not service_running():
+        print("The service is not running; the new key applies when it starts")
+        return
+    try:
+        service("restart")
+    except subprocess.CalledProcessError:
+        raise ValueError("the root key was rotated but the service restart failed; run openvikingctl restart")
+    print("Restarted the running service")
+    manual = ("Reconnect with /mcps in OpenCode, or: opencode2 api post "
+              "'/api/experimental/mcp/openviking/connect?location[directory]=<project directory>'")
+    if not wait_ready(config["server"].get("port", 1933)):
+        print("The service was not ready within a minute; check its log. " + manual, file=sys.stderr)
+        return
+    outcome = reconnect_opencode_mcp()
+    if outcome is None:
+        print("OpenCode's service is not running or not reachable, so nothing was reconnected. " + manual)
+        return
+    attempted, failed = outcome
+    print("Reconnected OpenCode's openviking MCP server in " + str(attempted - len(failed)) + " of " + str(attempted)
+          + " locations that had lost it")
+    if failed:
+        for directory in failed:
+            print("Still not connected: " + directory, file=sys.stderr)
+        print(manual, file=sys.stderr)
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, msg, headers, new_url):
         return None
@@ -448,7 +565,7 @@ def main():
         ], check=False)
         raise SystemExit(result.returncode if result.returncode >= 0 else 128 - result.returncode)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("setup", "init", "run", "doctor", "probe-models", "mcp-config", "configure-opencode", "check-opencode", "auth-copilot", "bootstrap-client", "enable", "restart", "stop", "status", "version", "cli", *helpers))
+    parser.add_argument("action", choices=("setup", "init", "run", "doctor", "probe-models", "mcp-config", "configure-opencode", "check-opencode", "auth-copilot", "bootstrap-client", "rotate-root-key", "enable", "restart", "stop", "status", "version", "cli", *helpers))
     parser.add_argument("--profile", choices=("copilot", "copilot-ollama", "ollama", "openai", "codex-ollama"), default="copilot")
     parser.add_argument("--yes", action="store_true", help="approve reviewed setup steps; does not replace provider login")
     args, remaining = parser.parse_known_args()
@@ -469,6 +586,8 @@ def main():
         command([str(bin_dir / "ov"), *(remaining[1:] if remaining[:1] == ["--"] else remaining)])
     elif args.action == "bootstrap-client":
         bootstrap_client()
+    elif args.action == "rotate-root-key":
+        rotate_root_key()
     elif args.action == "mcp-config":
         print(json.dumps(mcp_config(), indent=2))
     elif args.action == "configure-opencode":

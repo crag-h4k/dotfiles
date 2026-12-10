@@ -15,7 +15,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def prepare_models(config):
+def warn(message):
+    print("openviking runtime: " + message, file=sys.stderr, flush=True)
+
+
+def prepare_models(config, strict=True):
     models = [config.get("vlm", {}).get("model", ""),
               config.get("embedding", {}).get("dense", {}).get("model", "")]
     selected = [model.removeprefix("github_copilot/") for model in models
@@ -33,20 +37,36 @@ def prepare_models(config):
     token_file = Path(auth.access_token_file)
     if not token_file.is_file() or not token_file.read_text().strip():
         raise ValueError("Copilot login missing; run openvikingctl auth-copilot in your terminal")
-    key = auth.get_api_key()
-    base = auth.get_api_base() or DEFAULT_GITHUB_COPILOT_API_BASE
+    try:
+        key = auth.get_api_key()
+        base = auth.get_api_base() or DEFAULT_GITHUB_COPILOT_API_BASE
+    except Exception as error:
+        if strict:
+            raise
+        warn("Copilot token exchange failed (" + type(error).__name__ + "); starting without model routing metadata")
+        return
     parsed = urllib.parse.urlparse(base)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise ValueError("Copilot model inventory requires an authenticated HTTPS endpoint")
     request = urllib.request.Request(base.rstrip("/") + "/models",
                                     headers=get_copilot_default_headers(key))
-    with urllib.request.build_opener(NoRedirect()).open(request, timeout=30) as response:
-        payload = json.load(response)
-    inventory = {model["id"]: model for model in payload.get("data", payload.get("models", []))}
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=30) as response:
+            payload = json.load(response)
+        inventory = {model["id"]: model for model in payload.get("data", payload.get("models", []))}
+    except Exception as error:
+        if strict:
+            raise
+        warn("Copilot model inventory request failed (" + type(error).__name__ + "); starting without model routing metadata")
+        return
     for model_id in selected:
         model = inventory.get(model_id)
         if model is None or (model.get("policy") or {}).get("state") == "disabled":
-            raise ValueError("Selected Copilot model is unavailable on this account: " + model_id)
+            if strict:
+                raise ValueError("Selected Copilot model is unavailable on this account: " + model_id)
+            warn("Selected Copilot model is unavailable on this account: " + model_id
+                 + "; starting without its routing metadata")
+            continue
         capabilities = model.get("capabilities", {})
         limits = capabilities.get("limits", {})
         supports = capabilities.get("supports", {})
@@ -76,7 +96,7 @@ def main():
     config_path = Path(path)
     os.environ["OPENVIKING_CONFIG_FILE"] = str(config_path)
     config = json.loads(os.path.expandvars(config_path.read_text()))
-    prepare_models(config)
+    prepare_models(config, strict=action != "run")
     if action == "run":
         from openviking_cli.server_bootstrap import main as server_main
         sys.argv = ["openviking-server", "--config", str(config_path), "--host", "127.0.0.1",

@@ -193,6 +193,171 @@ class OpenVikingTest(unittest.TestCase):
                 self.ctl.service("enable")
                 self.assertEqual(command.call_args.args[0][:3], ["launchctl", "bootstrap", "gui/" + str(os.getuid())])
 
+    def test_rotate_root_key_changes_only_the_root_key_and_prints_nothing(self):
+        self.init()
+        server = self.ctl.PRIVATE / "ov.conf"
+        client = self.ctl.PRIVATE / "ovcli.conf"
+        config = self.ctl.private_json(server)
+        old = config["server"]["root_api_key"]
+        config["vlm"]["model"] = "local/keep-this-model"
+        self.ctl.write_private(server, config, replace=True)
+        before = client.read_bytes()
+        with patch.object(self.ctl, "service_running", return_value=False), \
+                patch.object(self.ctl, "service") as service, \
+                patch.object(self.ctl, "wait_ready") as ready, \
+                patch.object(self.ctl, "reconnect_opencode_mcp") as reconnect:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.ctl.rotate_root_key()
+        rotated = self.ctl.private_json(server)
+        new = rotated["server"]["root_api_key"]
+        self.assertNotEqual(new, old)
+        self.assertGreater(len(new), 32)
+        self.assertNotIn(new, out.getvalue())
+        self.assertNotIn(old, out.getvalue())
+        self.assertEqual(server.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(rotated["vlm"]["model"], "local/keep-this-model")
+        self.assertEqual(client.read_bytes(), before)
+        for untouched in (service, ready, reconnect):
+            untouched.assert_not_called()
+
+    def test_rotate_root_key_restarts_then_reconnects_and_keeps_the_key_if_the_restart_fails(self):
+        self.init()
+        server = self.ctl.PRIVATE / "ov.conf"
+        old = self.ctl.private_json(server)["server"]["root_api_key"]
+        events = []
+        with patch.object(self.ctl, "service_running", return_value=True), \
+                patch.object(self.ctl, "service", side_effect=lambda action: events.append(action)) as service, \
+                patch.object(self.ctl, "wait_ready", side_effect=lambda port: events.append(("ready", port)) or True) as ready, \
+                patch.object(self.ctl, "reconnect_opencode_mcp",
+                             side_effect=lambda: events.append("reconnect") or (3, [])):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.ctl.rotate_root_key()
+            self.assertEqual(events, ["restart", ("ready", 1933), "reconnect"])
+            first = self.ctl.private_json(server)["server"]["root_api_key"]
+            self.assertNotEqual(first, old)
+            self.assertNotIn(first, out.getvalue())
+            service.side_effect = subprocess.CalledProcessError(1, ["launchctl"])
+            events.clear()
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    self.assertRaisesRegex(ValueError, "restart failed"):
+                self.ctl.rotate_root_key()
+            self.assertEqual(events, [])
+        self.assertNotIn(self.ctl.private_json(server)["server"]["root_api_key"], (old, first))
+
+    def test_rotate_root_key_explains_a_reconnect_it_could_not_finish(self):
+        self.init()
+        with patch.object(self.ctl, "service_running", return_value=True), patch.object(self.ctl, "service"):
+            cases = (("not ready", False, None, "connect"),
+                     ("opencode down", True, None, "connect"),
+                     ("one stuck", True, (2, ["/work/stuck"]), "/work/stuck"))
+            for label, ready, outcome, expected in cases:
+                with self.subTest(label), patch.object(self.ctl, "wait_ready", return_value=ready), \
+                        patch.object(self.ctl, "reconnect_opencode_mcp", return_value=outcome) as reconnect:
+                    with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                        self.ctl.rotate_root_key()
+                    self.assertIn(expected, out.getvalue() + err.getvalue())
+                    self.assertEqual(reconnect.called, ready)
+
+    def opencode(self, statuses, service=True, stuck=()):
+        quote = self.ctl.urllib.parse.unquote
+        state = {"calls": [], "statuses": dict(statuses)}
+
+        def run(argv, **kwargs):
+            state["calls"].append(argv[1:])
+            if argv[1:3] == ["service", "status"]:
+                return types.SimpleNamespace(returncode=0 if service else 1, stdout="http://127.0.0.1:1\n" if service else "")
+            method, path = argv[2], argv[3]
+            body = None
+            if path == "/api/debug/location":
+                body = [{"directory": directory} for directory in state["statuses"]]
+            elif path.startswith("/api/mcp?location[directory]="):
+                current = state["statuses"][quote(path.split("=", 1)[1])]
+                servers = [{"name": "caveman", "status": {"status": "connected"}}]
+                if current:
+                    servers.append({"name": "openviking", "status": {"status": current}})
+                body = {"data": servers}
+            elif method == "post" and "/mcp/openviking/connect?location[directory]=" in path:
+                directory = quote(path.split("=", 1)[1])
+                if directory not in stuck:
+                    state["statuses"][directory] = "connected"
+            else:
+                raise AssertionError(argv)
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps(body) if body is not None else "")
+        return state, run
+
+    def test_reconnect_touches_only_locations_that_lost_the_server(self):
+        state, run = self.opencode({"/work/a": "failed", "/work/with space": "failed", "/work/ok": "connected",
+                                    "/work/off": "disabled", "/work/none": None})
+        with patch.object(self.ctl, "opencode_binary", return_value="/fixture/opencode2"), \
+                patch.object(self.ctl.subprocess, "run", side_effect=run), patch.object(self.ctl.time, "sleep"):
+            outcome = self.ctl.reconnect_opencode_mcp()
+        connects = [call[2] for call in state["calls"] if call[1] == "post"]
+        self.assertEqual(outcome, (2, []))
+        self.assertEqual(connects, ["/api/experimental/mcp/openviking/connect?location[directory]=/work/a",
+                                    "/api/experimental/mcp/openviking/connect?location[directory]=/work/with%20space"])
+        self.assertEqual(set(state["statuses"].values()), {"connected", "disabled", None})
+
+    def test_reconnect_reports_locations_that_stay_down(self):
+        state, run = self.opencode({"/work/a": "failed", "/work/b": "failed"}, stuck=("/work/b",))
+        with patch.object(self.ctl, "opencode_binary", return_value="/fixture/opencode2"), \
+                patch.object(self.ctl.subprocess, "run", side_effect=run), patch.object(self.ctl.time, "sleep") as sleep:
+            self.assertEqual(self.ctl.reconnect_opencode_mcp(attempts=3), (2, ["/work/b"]))
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_reconnect_does_not_start_or_query_opencode_when_it_is_not_running(self):
+        for binary, service in (("/fixture/opencode2", False), (None, True)):
+            with self.subTest(binary=binary, service=service):
+                state, run = self.opencode({"/work/a": "failed"}, service=service)
+                with patch.object(self.ctl, "opencode_binary", return_value=binary), \
+                        patch.object(self.ctl.subprocess, "run", side_effect=run):
+                    self.assertIsNone(self.ctl.reconnect_opencode_mcp())
+                self.assertFalse([call for call in state["calls"] if call[0] == "api"])
+
+    def test_wait_ready_polls_until_the_service_answers_or_time_runs_out(self):
+        answer = types.SimpleNamespace(status=200, __enter__=lambda self: self, __exit__=lambda self, *args: None)
+        with patch.object(self.ctl.urllib.request, "build_opener") as builder, patch.object(self.ctl.time, "sleep") as sleep:
+            builder.return_value.open.side_effect = [urllib.error.URLError("refused"), contextlib.nullcontext(answer)]
+            self.assertTrue(self.ctl.wait_ready(1933, timeout=30))
+            self.assertEqual(sleep.call_count, 1)
+            self.assertEqual(builder.return_value.open.call_args.args[0], "http://127.0.0.1:1933/ready")
+            builder.return_value.open.side_effect = urllib.error.URLError("refused")
+            with patch.object(self.ctl.time, "monotonic", side_effect=[0, 1, 99]):
+                self.assertFalse(self.ctl.wait_ready(1933, timeout=30))
+
+    def test_rotate_root_key_refuses_a_public_config_without_writing(self):
+        self.init()
+        server = self.ctl.PRIVATE / "ov.conf"
+        server.chmod(0o644)
+        before = server.read_bytes()
+        with patch.object(self.ctl, "service") as service:
+            with self.assertRaisesRegex(ValueError, "mode 600"):
+                self.ctl.rotate_root_key()
+        self.assertEqual(server.read_bytes(), before)
+        service.assert_not_called()
+
+    def test_service_running_reads_launchd_and_systemd_state(self):
+        loaded = types.SimpleNamespace
+        with patch.object(self.ctl.platform, "system", return_value="Darwin"):
+            for result, expected in ((loaded(returncode=0, stdout="\tstate = running\n"), True),
+                                     (loaded(returncode=0, stdout="\tstate = waiting\n"), False),
+                                     (loaded(returncode=113, stdout=""), False)):
+                with self.subTest(result=result), patch.object(self.ctl, "command", return_value=result) as command:
+                    self.assertIs(self.ctl.service_running(), expected)
+                    self.assertEqual(command.call_args.args[0],
+                                     ["launchctl", "print", "gui/" + str(os.getuid()) + "/" + self.ctl.LABEL])
+        with patch.object(self.ctl.platform, "system", return_value="Linux"):
+            for code, expected in ((0, True), (3, False)):
+                with self.subTest(code=code), patch.object(self.ctl, "command", return_value=loaded(returncode=code)) as command:
+                    self.assertIs(self.ctl.service_running(), expected)
+                    self.assertEqual(command.call_args.args[0],
+                                     ["systemctl", "--user", "is-active", "--quiet", self.ctl.UNIT])
+
+    def test_rotate_root_key_is_a_controller_action(self):
+        with patch.object(self.ctl, "rotate_root_key") as rotate, \
+                patch.object(self.ctl.sys, "argv", ["openvikingctl", "rotate-root-key"]):
+            self.ctl.main()
+        rotate.assert_called_once_with()
+
     def test_native_mcp_fragment_uses_a_private_file_reference_not_a_key(self):
         self.init()
         path = self.ctl.PRIVATE / "ovcli.conf"
@@ -555,6 +720,98 @@ class OpenVikingRuntimeTest(unittest.TestCase):
                     token.write_text("")
                     with self.assertRaisesRegex(ValueError, "login missing"):
                         self.helper.prepare_models({"vlm": {"model": "github_copilot/responses-model"}})
+
+    @contextlib.contextmanager
+    def copilot(self, token_text="synthetic-token", get_api_key=lambda: "synthetic-provider-key",
+                api_base="https://api.githubcopilot.com"):
+        with tempfile.TemporaryDirectory() as directory:
+            token = Path(directory) / "access-token"
+            token.write_text(token_text)
+            auth = types.SimpleNamespace(access_token_file=token, get_api_key=get_api_key,
+                                         get_api_base=lambda: api_base)
+            calls = []
+            fake_litellm = types.ModuleType("litellm")
+            fake_litellm.register_model = calls.append
+            modules = {"litellm": fake_litellm,
+                       "litellm.llms.github_copilot.authenticator": types.SimpleNamespace(Authenticator=lambda: auth),
+                       "litellm.llms.github_copilot.common_utils": types.SimpleNamespace(
+                           DEFAULT_GITHUB_COPILOT_API_BASE="https://api.githubcopilot.com",
+                           get_copilot_default_headers=lambda key: {"Authorization": "Bearer " + key})}
+            with patch.dict(os.sys.modules, modules), \
+                    patch.object(self.helper.urllib.request, "build_opener") as builder:
+                yield builder, calls
+
+    def test_run_starts_without_an_unavailable_model_and_says_so(self):
+        inventory = {"data": [{"id": "chat-model", "supported_endpoints": ["/chat/completions"]},
+                              {"id": "off-model", "policy": {"state": "disabled"}}]}
+        config = {"vlm": {"model": "github_copilot/off-model"},
+                  "embedding": {"dense": {"model": "github_copilot/chat-model"}}}
+        with self.copilot() as (builder, calls):
+            builder.return_value.open.side_effect = lambda *_, **__: io.BytesIO(json.dumps(inventory).encode())
+            with self.assertRaisesRegex(ValueError, "unavailable.*off-model"):
+                self.helper.prepare_models(config)
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.helper.prepare_models(config, strict=False)
+            self.assertIn("off-model", errors.getvalue())
+            self.assertEqual([next(iter(call)) for call in calls], ["github_copilot/chat-model"])
+
+    def test_run_starts_when_the_inventory_or_token_exchange_fails(self):
+        config = {"vlm": {"model": "github_copilot/chat-model"}}
+        with self.copilot() as (builder, calls):
+            builder.return_value.open.side_effect = urllib.error.URLError("offline")
+            with self.assertRaises(urllib.error.URLError):
+                self.helper.prepare_models(config)
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.helper.prepare_models(config, strict=False)
+            self.assertIn("URLError", errors.getvalue())
+            self.assertEqual(calls, [])
+        def exchange():
+            raise TimeoutError("synthetic-secret-detail")
+        with self.copilot(get_api_key=exchange) as (builder, calls):
+            with self.assertRaises(TimeoutError):
+                self.helper.prepare_models(config)
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.helper.prepare_models(config, strict=False)
+            self.assertIn("TimeoutError", errors.getvalue())
+            self.assertNotIn("synthetic-secret-detail", errors.getvalue())
+            builder.return_value.open.assert_not_called()
+
+    def test_run_still_requires_login_and_an_https_inventory_endpoint(self):
+        config = {"vlm": {"model": "github_copilot/chat-model"}}
+        with self.copilot(token_text="") as (builder, calls):
+            with self.assertRaisesRegex(ValueError, "login missing"):
+                self.helper.prepare_models(config, strict=False)
+        with self.copilot(api_base="http://api.githubcopilot.com") as (builder, calls):
+            with self.assertRaisesRegex(ValueError, "HTTPS"):
+                self.helper.prepare_models(config, strict=False)
+            builder.return_value.open.assert_not_called()
+
+    def test_only_the_service_run_action_is_lenient(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ov.conf"
+            path.write_text(json.dumps({"server": {"port": 1933}}))
+            bootstrap = types.SimpleNamespace(main=lambda: None)
+            modules = {"openviking_cli": types.ModuleType("openviking_cli"),
+                       "openviking_cli.server_bootstrap": bootstrap}
+            for action, strict in (("run", False), ("probe", True), ("bogus", True)):
+                with self.subTest(action=action), patch.dict(os.environ), \
+                        patch.dict(os.sys.modules, modules), \
+                        patch.object(os.sys, "argv", ["runtime.py", action, str(path)]), \
+                        patch.object(self.helper, "prepare_models") as prepare:
+                    if action == "bogus":
+                        with self.assertRaisesRegex(ValueError, "unknown runtime action"):
+                            self.helper.main()
+                    elif action == "probe":
+                        with patch.dict(os.sys.modules, {"openviking_cli.utils.config.open_viking_config": None}), \
+                                self.assertRaises(ImportError):
+                            self.helper.main()
+                    else:
+                        self.helper.main()
+                    prepare.assert_called_once()
+                    self.assertEqual(prepare.call_args.kwargs, {"strict": strict})
 
 
 class OpenVikingRenderTest(unittest.TestCase):
