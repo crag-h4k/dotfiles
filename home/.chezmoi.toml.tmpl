@@ -359,7 +359,7 @@
 {{-       end -}}
 {{- /* Persisted OpenCode V2 selections used the old `opencode2` key/number 7. */ -}}
 {{-       if and (eq $c.key "ai") (or (hasKey $subTokens "opencode2") (hasKey $subTokens "7") (dig "components" "ai" "opencode2" false $root)) }}{{- $subTokens = set $subTokens "opencode" true }}{{- end -}}
-{{- /* SSH MCP is now bundled with OpenCode; migrate the retired menu token. */ -}}
+{{- /* The retired SSH MCP token (ssh_mcp, 9) still maps to opencode so a saved choice keeps its install. */ -}}
 {{-       if and (eq $c.key "ai") (or (hasKey $subTokens "ssh_mcp") (hasKey $subTokens "9")) }}{{- $subTokens = set $subTokens "opencode" true }}{{- end -}}
 {{- /* Personal identity used to be a peer of managed Git config. Promote a */ -}}
 {{- /* personal-only old selection to managed config before resolving fields. */ -}}
@@ -579,6 +579,7 @@
       (printf "INSTALL_AI_OPENCODE=%t" (get (get $subResolved "ai") "opencode"))
       (printf "INSTALL_AI_OPENCHAMBER=%t" (get (get $subResolved "ai") "openchamber"))
       (printf "INSTALL_AI_COPILOT=%t" (get (get $subResolved "ai") "copilot"))
+      (printf "INSTALL_AI_OPENVIKING=%t" (get (get $subResolved "ai") "openviking"))
       (printf "INSTALL_TERMINAL_GHOSTTY=%t" (get (get $subResolved "terminal") "ghostty"))
       (printf "INSTALL_TERMINAL_ITERM2=%t" (get (get $subResolved "terminal") "iterm2"))
 -}}

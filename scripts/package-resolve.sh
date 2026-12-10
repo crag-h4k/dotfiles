@@ -299,7 +299,7 @@ _resolve_records() {
                         status=blocked reason="APT inventory failed"
                     fi
                     ;;
-                npm) _resolve_npm ;;
+                npm) [[ "$policy" == remove ]] || _resolve_npm ;;
                 github-release) _resolve_release ;;
                 pip) _resolve_python ;;
                 luarocks) _resolve_luarocks ;;

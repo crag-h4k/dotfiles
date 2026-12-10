@@ -11,9 +11,12 @@ workflows reference for changes to planning, installation, backup, or recovery.
 - One package run refreshes the relevant metadata, resolves the plan, and asks
   for one approval. Install the approved candidates; do not resolve a different
   latest release after the user approves. Current packages should skip work.
-  Rows that can only resolve after bootstrap (SSH MCP, Git checkouts, Neovim
-  packages) are displayed and covered by that approval; ask again only for a
-  source the approved plan did not list.
+  Rows that can only resolve after bootstrap (Git checkouts, Neovim packages)
+  are displayed and covered by that approval; ask again only for a source the
+  approved plan did not list. The approval saved at init must match the plan
+  signature at apply: both sides derive dependent flags with
+  `install_flags_derive`, so a new `INSTALL_*` flag goes in the init confirm
+  environment, the apply exports, the signature list, and that function.
 - Preserve configs-only behavior, a default-no confirmation, and the explicit
   unattended opt-in. Declining one run must not rewrite persisted installMode.
   Every package-mode apply checks selected packages through the post-apply hook;
@@ -60,7 +63,7 @@ final aggregate result must report that failure.
 Authoring generators must remain separate from installation. Update their
 committed output when the inputs change and use their check mode in validation.
 
-AI runtime concurrency is grouped by installation prefix. Keep Copilot, SSH MCP,
-and Caveman serial in `~/.local`, finish native/Node/uv bootstrap first, and join
+AI runtime concurrency is grouped by installation prefix. Keep Copilot and
+Caveman serial in `~/.local`, finish native/Node/uv bootstrap first, and join
 all runtime groups before Git updates and the aggregate summary. Preserve the
 approved plan, per-group logs, failure counts, and process-group cancellation.

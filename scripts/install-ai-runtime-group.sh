@@ -41,12 +41,9 @@ case "$group" in
         fi
         if [[ "${INSTALL_AI_OPENCODE:-false}" == true ]]; then
             if [[ "${DOTFILES_NODE_READY:-false}" == true ]]; then
-                package_action_try npm ssh-mcp "SSH MCP" \
-                    env INSTALL_AI_SSH_MCP=true bash "$SCRIPT_DIR/install-ssh-mcp.sh" || true
                 package_action_try npm @caveman-ai/cli "Caveman CLI and signed runtime" \
                     env INSTALL_AI_CAVEMAN=true bash "$SCRIPT_DIR/install-caveman.sh" || true
             else
-                package_skip "SSH MCP; Node.js 24+ unavailable"
                 package_skip "Caveman; Node.js 24+ unavailable"
             fi
         fi

@@ -1,5 +1,5 @@
 # tests/test_private_managed_dirs.py
-"""Check chezmoi's target modes for opt-in MCP and skill directories."""
+"""Check chezmoi's target modes for opt-in skill directories."""
 
 from pathlib import Path
 import os
@@ -32,11 +32,6 @@ class PrivateManagedDirsTest(unittest.TestCase):
             source.mkdir(parents=True)
             shutil.copyfile(REPO / "home" / canonical / f"private_{skill}/.keep", source / ".keep")
 
-        starter = "dot_local/share/dotfiles/private_ssh-mcp/readonly_config-starter.toml"
-        source = self.source / "home" / starter
-        source.parent.mkdir(parents=True)
-        shutil.copyfile(REPO / "home" / starter, source)
-
         externals = []
         for skill in ("caveman", "caveman-review"):
             payload = root / f"{skill}.md"
@@ -66,7 +61,6 @@ class PrivateManagedDirsTest(unittest.TestCase):
         directories = [
             self.destination / ".local/share/agent-skills/caveman",
             self.destination / ".local/share/agent-skills/caveman-review",
-            self.destination / ".local/share/dotfiles/ssh-mcp",
         ]
         for directory in directories:
             directory.mkdir(parents=True)
@@ -76,7 +70,7 @@ class PrivateManagedDirsTest(unittest.TestCase):
             for directory in directories:
                 directory.chmod(0o775)
             self.chezmoi("apply")
-            self.assertEqual([path.stat().st_mode & 0o777 for path in directories], [0o700] * 3)
+            self.assertEqual([path.stat().st_mode & 0o777 for path in directories], [0o700] * 2)
             self.assertEqual(self.chezmoi("status").stdout, "")
             for directory in directories[:2]:
                 self.assertTrue((directory / "SKILL.md").is_file())
@@ -88,6 +82,5 @@ class PrivateManagedDirsTest(unittest.TestCase):
         for path in (
             ".local/share/agent-skills/caveman",
             ".local/share/agent-skills/caveman-review",
-            ".local/share/dotfiles/ssh-mcp",
         ):
             self.assertFalse((self.destination / path).exists())

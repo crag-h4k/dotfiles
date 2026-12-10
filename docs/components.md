@@ -141,9 +141,10 @@ The submenu only appears when its parent is selected.
 
 Nothing AI-related installs unless the AI component is selected.
 
-Selecting OpenCode includes the SSH MCP and Caveman runtimes. Their MCP entries
-start disabled and preserve local enablement on later applies. Individual MCPs
-do not add picker rows. Older `ssh_mcp` selections migrate to OpenCode. Caveman
+Selecting OpenCode includes the Caveman runtime. Its MCP entry starts disabled
+and preserves local enablement on later applies. Individual MCPs do not add
+picker rows. Older `ssh_mcp` selections still migrate to OpenCode, but SSH MCP
+itself is retired; see [Retired: SSH MCP](operation.md#retired-ssh-mcp). Caveman
 also requires explicit private proxy setup; see [Caveman](caveman.md).
 
 ### Shared agent skills

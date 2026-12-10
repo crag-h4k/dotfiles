@@ -26,19 +26,32 @@ PLANNER="${BATS_TEST_DIRNAME}/../scripts/package-plan.sh"
   [[ "$output" == *"Existing state will be backed up; a running managed service will be restarted."* ]]
 }
 
-@test "OpenCode bundles floating SSH MCP, pinned Caveman, and Node on both platforms" {
+@test "OpenCode bundles pinned Caveman and Node on both platforms" {
   for os in macos debian; do
     run env DOTFILES_PLAN_OS="$os" DOTFILES_PLAN_ASSUME_MISSING=1 \
       INSTALL_AI_OPENCODE=true bash "$PLANNER" --records
     [ "$status" -eq 0 ]
     [[ "$output" == *$'npm\t@caveman-ai/cli\tplanned\tpinned:2.1.0\t'* ]]
-    [[ "$output" == *$'npm\tssh-mcp\tplanned\tfloating\t'* ]]
+    [[ "$output" != *$'npm\tssh-mcp\tplanned'* ]]
     if [[ "$os" == macos ]]; then
       [[ "$output" == *$'brew-formula\tnode\t'* ]]
     else
       [[ "$output" == *$'apt\tnodejs\t'* ]]
     fi
   done
+}
+
+@test "SSH MCP is a removal row, present only where an earlier install exists" {
+  local home="$BATS_TEST_TMPDIR/ssh-home"
+  mkdir -p "$home"
+  run env HOME="$home" DOTFILES_PLAN_OS=macos bash "$PLANNER" --records
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'npm\tssh-mcp\tabsent\tremove\t'* ]]
+  mkdir -p "$home/.local/lib/node_modules/ssh-mcp"
+  printf '{}\n' >"$home/.local/lib/node_modules/ssh-mcp/package.json"
+  run env HOME="$home" DOTFILES_PLAN_OS=macos bash "$PLANNER" --records
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'npm\tssh-mcp\tremove\tremove\t'* ]]
 }
 
 @test "macOS plan dedupes overlaps and groups every package source" {

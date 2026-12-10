@@ -50,53 +50,60 @@ def script(tmp_path_factory) -> str:
     return str(path)
 
 
-@pytest.fixture(scope="module")
-def ssh_script(tmp_path_factory) -> str:
-    directory = tmp_path_factory.mktemp("opencode-ssh-merge")
-    config = directory / "chezmoi.toml"
-    config.write_text('[data]\npalette="dracula"\n[data.components.ai]\nopencode=true\nssh_mcp=true\n')
-    result = subprocess.run(
-        ["chezmoi", "execute-template", "--source", str(REPO), "--config", str(config)],
-        stdin=TMPL.open(), capture_output=True, text=True, check=True,
-    )
-    path = directory / "merge.py"
-    path.write_text(result.stdout)
-    return str(path)
+MANAGED_SSH_MCP = '"ssh-mcp": {"type": "local", "command": ["/bin/sh", "-c", "exec \\"$HOME/.local/bin/ssh-mcp\\""], "disabled": true}'
 
 
-def test_ssh_mcp_starts_disabled_and_local_enable_survives(ssh_script):
-    original = '''{
-  "mcp": {
-    "servers": {
+def test_managed_ssh_mcp_entry_is_retired_and_neighbours_are_untouched(script):
+    original = f'''{{
+  "mcp": {{
+    "servers": {{
       // Keep this connection intact.
-      "other": {"type": "remote", "url": "https://example.invalid/mcp"}
-    }
-  }
-}'''
-    merged, error = merge(ssh_script, original)
+      "other": {{"type": "remote", "url": "https://example.invalid/mcp"}},
+      {MANAGED_SSH_MCP},
+      "caveman": {{"type": "local", "command": ["cavemanctl"], "disabled": false}}
+    }}
+  }}
+}}'''
+    merged, error = merge(script, original)
     assert not error
-    assert parse(merged)["mcp"]["servers"]["ssh-mcp"] == {
-        "type": "local", "command": ["/bin/sh", "-c", 'exec "$HOME/.local/bin/ssh-mcp"'],
-        "disabled": True,
-    }
-    assert '// Keep this connection intact.' in merged
-    enabled = merged.replace('"disabled": true', '"disabled": false')
-    again, error = merge(ssh_script, enabled)
+    servers = parse(merged)["mcp"]["servers"]
+    assert "ssh-mcp" not in servers
+    assert servers["other"]["url"] == "https://example.invalid/mcp"
+    assert servers["caveman"]["disabled"] is False
+    assert "// Keep this connection intact." in merged
+    assert merge(script, merged)[0] == merged
+
+
+def test_retired_ssh_mcp_goes_even_when_enabled_or_last_or_alone(script):
+    enabled = MANAGED_SSH_MCP.replace('"disabled": true', '"disabled": false')
+    for servers in (
+        f'"other": {{"type": "remote", "url": "https://example.invalid/mcp"}},\n      {enabled}',
+        f'{enabled},\n      "other": {{"type": "remote", "url": "https://example.invalid/mcp"}}',
+        enabled,
+    ):
+        merged, error = merge(script, '{\n  "mcp": {\n    "servers": {\n      ' + servers + '\n    }\n  }\n}')
+        assert not error
+        assert "ssh-mcp" not in parse(merged)["mcp"]["servers"]
+        assert parse(merged)["mcp"]["servers"]["caveman"]["type"] == "local"
+    inline, error = merge(script, '{\n  "mcp": {"servers": {' + MANAGED_SSH_MCP + '}}\n}')
     assert not error
-    assert parse(again)["mcp"]["servers"]["ssh-mcp"]["disabled"] is False
-    assert again == enabled
+    assert "ssh-mcp" not in parse(inline)["mcp"]["servers"]
+
+
+def test_customized_ssh_mcp_entry_is_left_alone(script):
+    original = '{\n  "mcp": {"servers": {"ssh-mcp": {"type": "local", "command": ["custom-ssh"], "disabled": true}}}\n}'
+    merged, error = merge(script, original)
+    assert not error
+    assert parse(merged)["mcp"]["servers"]["ssh-mcp"]["command"] == ["custom-ssh"]
 
 
 def test_bundled_mcps_start_disabled_without_individual_selection(script):
     merged, _ = merge(script, "")
     servers = parse(merged)["mcp"]["servers"]
-    assert servers["ssh-mcp"]["disabled"] is True
+    assert "ssh-mcp" not in servers
     assert servers["caveman"]["disabled"] is True
     assert servers["caveman"]["codemode"] is False
     assert servers["caveman"]["command"] == ["/bin/sh", "-c", 'exec "$HOME/.local/bin/cavemanctl" mcp']
-    local = '{\n  "mcp": {"servers": {"ssh-mcp": {"type": "local", "command": ["ssh-mcp"], "disabled": true}}}\n}'
-    merged, _ = merge(script, local)
-    assert parse(merged)["mcp"]["servers"]["ssh-mcp"]["disabled"] is True
 
 
 def test_caveman_local_enable_and_codemode_survive_apply(script):
@@ -119,18 +126,13 @@ def test_managed_caveman_allow_follows_global_catchall_and_is_idempotent(script)
     assert merge(script, result)[0] == result
 
 
-def test_ssh_mcp_seed_handles_missing_servers_and_existing_local_entry(ssh_script):
+def test_mcp_seed_handles_missing_servers_object(script):
     for source in ('', '{\n  "mcp": {}\n}', '{\n  "mcp": {"timeout": {"startup": 45000}}\n}'):
-        result, error = merge(ssh_script, source)
+        result, error = merge(script, source)
         assert not error
-        assert parse(result)["mcp"]["servers"]["ssh-mcp"]["type"] == "local"
+        assert parse(result)["mcp"]["servers"]["caveman"]["type"] == "local"
         if "startup" in source:
             assert parse(result)["mcp"]["timeout"]["startup"] == 45000
-    original = '{\n  "mcp": {"servers": {"ssh-mcp": {"type": "local", "command": ["custom-ssh"], "disabled": true}}}\n}'
-    merged, error = merge(ssh_script, original)
-    assert not error
-    assert parse(merged)["mcp"]["servers"]["ssh-mcp"]["command"] == ["custom-ssh"]
-    assert parse(merged)["mcp"]["servers"]["ssh-mcp"]["disabled"] is True
 
 
 def merge(script: str, text: str, env: dict | None = None):
