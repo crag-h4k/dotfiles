@@ -251,6 +251,33 @@ API-key authentication is required. The root key administers accounts only.
 If an earlier bootstrap partially created accounts or users, inspect that
 private server's state rather than automatically rotating credentials.
 
+`openvikingctl rotate-root-key` replaces the root key in the private `ov.conf`
+with a fresh random one, without printing it. The agent's USER credential in
+`ovcli.conf` is untouched and keeps working, because the server checks the root
+key only for ROOT access. A running service is restarted to load the new key; a
+stopped one stays stopped. If the restart fails, the new key is already saved,
+so run `openvikingctl restart` yourself.
+
+A restart drops OpenCode's MCP connection to the service, and OpenCode does not
+reconnect on its own. It also keeps connection state per directory, so one
+reconnect fixes one project. After restarting, `rotate-root-key` waits for the
+service's `/ready`, then reconnects the `openviking` MCP server in every
+directory OpenCode has loaded and confirms each one. It only touches a
+directory that lost the connection, and it never starts OpenCode's background
+service. If OpenCode is not running, or a directory stays down, the command
+says so and prints the manual fix: `/mcps` in OpenCode, or
+
+```sh
+opencode2 api post '/api/experimental/mcp/openviking/connect?location[directory]=<project directory>'
+```
+
+Pass the directory in the query string. `opencode api --param` does not apply
+it, and the command's own working directory is ignored. `openvikingctl
+check-opencode` checks only OpenCode's default location, so a pass there does
+not cover every project. The connect and directory-listing routes are
+experimental or debug routes, so they can change between OpenCode releases;
+a failed reconnect never fails the rotation.
+
 After changing private configuration, validate it again and run
 `openvikingctl restart`. For shutdown, use `openvikingctl stop`; this disables
 future automatic startup too. Stop the service before deselecting the component.
