@@ -54,7 +54,8 @@ case "$*" in
 esac
 STUB
   chmod +x "$STUBS/brew"
-  run env PATH="${STUBS}:/usr/bin:/bin" DOTFILES_PLAN_OS=macos \
+  mkdir -p "$BATS_TEST_TMPDIR/home"
+  run env HOME="$BATS_TEST_TMPDIR/home" PATH="${STUBS}:/usr/bin:/bin" DOTFILES_PLAN_OS=macos \
     DOTFILES_PKG_CONFIRM_SENTINEL="${SENTINEL}" \
     "$PYTHON3" "$PTY" "" bash "$CONFIRM"
   [ "$status" -eq 0 ]

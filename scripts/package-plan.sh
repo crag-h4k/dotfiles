@@ -17,14 +17,11 @@ INSTALL_AI_CODECOMPANION="${INSTALL_AI_CODECOMPANION:-false}"
 INSTALL_AI_STATUSLINE="${INSTALL_AI_STATUSLINE:-false}"
 INSTALL_AI_OPENCODE="${INSTALL_AI_OPENCODE:-false}"
 INSTALL_AI_OPENCHAMBER="${INSTALL_AI_OPENCHAMBER:-false}"
-[[ "$INSTALL_AI_OPENCHAMBER" != true ]] || INSTALL_AI_OPENCODE=true
 INSTALL_AI_COPILOT="${INSTALL_AI_COPILOT:-false}"
 INSTALL_AI_OPENVIKING="${INSTALL_AI_OPENVIKING:-false}"
-INSTALL_AI_SSH_MCP="$INSTALL_AI_OPENCODE"
-INSTALL_AI_CAVEMAN="$INSTALL_AI_OPENCODE"
 INSTALL_TERMINAL_GHOSTTY="${INSTALL_TERMINAL_GHOSTTY:-false}"
 INSTALL_TERMINAL_ITERM2="${INSTALL_TERMINAL_ITERM2:-false}"
-[[ "$INSTALL_AI_CODECOMPANION" == true ]] && INSTALL_NEOVIM=true
+install_flags_derive
 OPENCODE2_VERSION="${OPENCODE2_VERSION:-latest}"
 COPILOT_VERSION="${COPILOT_VERSION:-prerelease}"
 PREK_VERSION="${PREK_VERSION:-0.5.4}"
@@ -204,6 +201,14 @@ _status() {
         return 0
     fi
     [[ "$_plan_mode" == --names ]] && return 0
+    if [[ "$source" == npm && "$policy" == remove ]]; then
+        if [[ -e "$HOME/.local/lib/node_modules/$name/package.json" ]]; then
+            _status_result=remove
+        else
+            _status_result=absent
+        fi
+        return 0
+    fi
     if [[ "$_plan_mode" == --resolved ]]; then
         case "$source" in
             apt|npm|github-release|pip|luarocks|uv-tool) return 0 ;;
@@ -502,8 +507,8 @@ _build() {
     # like the other npm globals. npm is the only channel (no Homebrew/apt).
     [[ "$INSTALL_AI_COPILOT" == true ]] &&
         _add npm @github/copilot "https://www.npmjs.com/package/@github/copilot" copilot "$(_version_policy "$COPILOT_VERSION")"
-    [[ "$INSTALL_AI_SSH_MCP" == true ]] &&
-        _add npm ssh-mcp "https://www.npmjs.com/package/ssh-mcp" ssh-mcp
+    # SSH MCP is no longer managed; an earlier install is removed under this run's approval.
+    _add npm ssh-mcp "Legacy SSH MCP removal" ssh-mcp remove
     [[ "$INSTALL_AI_CAVEMAN" == true ]] &&
         _add npm @caveman-ai/cli "https://www.npmjs.com/package/@caveman-ai/cli (includes signed bin-v2.1.0 runtime)" caveman pinned:2.1.0
 

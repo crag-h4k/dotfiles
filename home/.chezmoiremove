@@ -20,6 +20,10 @@
 .config/opencode/plugin/copilot-tiers.ts
 .config/opencode/plugin/codex-quota.ts
 .config/opencode/plugin/provider-usage.ts
+{{/* SSH MCP is no longer managed. Its starter config directory goes; the package
+     itself is removed by the package plan, and a host's own profiles under
+     ~/.config/ssh-mcp are never touched. */}}
+.local/share/dotfiles/ssh-mcp
 {{/* attention-tabs alerts from the TUI now, so the right pane alerts on a shared
      server. Left behind, the server notifier would fire a second time. */}}
 .config/opencode/plugin/notify.ts

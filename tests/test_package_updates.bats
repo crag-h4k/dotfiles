@@ -355,7 +355,7 @@ STUB
   [ "$("$current/bin/openchamber" --version)" = 2.8.2 ]
 }
 
-@test "non-OpenCode npm installers run at release age 0 over an inherited cooldown" {
+@test "the Copilot npm installer runs at release age 0 over an inherited cooldown" {
   local home="$BATS_TEST_TMPDIR/age-home" stubs="$BATS_TEST_TMPDIR/age-stubs"
   local age_log="$BATS_TEST_TMPDIR/age-installers.log" plan="$BATS_TEST_TMPDIR/age-plan.tsv"
   mkdir -p "$home" "$stubs"
@@ -366,16 +366,11 @@ printf '%s %s %s\n' "$1" "$spec" "${NPM_CONFIG_MIN_RELEASE_AGE:-unset}" >>"$AGE_
 STUB
   printf '#!/bin/sh\nprintf "1.0.0\\n"\n' >"$stubs/copilot"
   chmod +x "$stubs"/*
-  printf 'npm\tssh-mcp\tupdate\tfloating\torigin\tssh-mcp\t2.18.0\t2.20.2\tversion differs\n' >"$plan"
 
-  run env HOME="$home" PATH="$stubs:$PATH" AGE_LOG="$age_log" NPM_CONFIG_MIN_RELEASE_AGE=3 \
-    DOTFILES_PACKAGE_PLAN="$plan" INSTALL_AI_SSH_MCP=true bash "$REPO_ROOT/scripts/install-ssh-mcp.sh"
-  [ "$status" -eq 0 ]
   run env HOME="$home" PATH="$stubs:$PATH" AGE_LOG="$age_log" NPM_CONFIG_MIN_RELEASE_AGE=3 \
     INSTALL_AI_COPILOT=true bash "$REPO_ROOT/scripts/install-copilot.sh"
   [ "$status" -eq 0 ]
-  [ "$(cat "$age_log")" = "install ssh-mcp@2.20.2 0
-install @github/copilot@prerelease 0" ]
+  [ "$(cat "$age_log")" = "install @github/copilot@prerelease 0" ]
 }
 
 @test "atomic binary replacement leaves no partial destination" {
@@ -660,6 +655,44 @@ STUB
   [[ "$output" == *"OpenCode V2 CLI and matching runtime; Node.js 24+ unavailable: skipped"* ]]
   run grep -E '(^|[[:space:]])(install|ci)([[:space:]]|$)' "$npm_log"
   [ "$status" -ne 0 ]
+}
+
+retired_npm_fixture() {
+  local root="$BATS_TEST_TMPDIR/retired" home="$BATS_TEST_TMPDIR/retired-home" stubs="$BATS_TEST_TMPDIR/retired-stubs"
+  mkdir -p "$root" "$home" "$stubs"
+  cp -R "$REPO_ROOT/scripts" "$root/scripts"
+  mkdir -p "$root/home/dot_config/opencode"
+  cp "$REPO_ROOT/home/dot_config/opencode/npm-candidate.sh" "$root/home/dot_config/opencode/npm-candidate.sh"
+  printf '#!/bin/sh\nexit 0\n' >"$stubs/brew"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\n' "$BATS_TEST_TMPDIR/retired-npm.log" >"$stubs/npm"
+  chmod +x "$stubs"/*
+  RETIRED_ROOT="$root" RETIRED_HOME="$home" RETIRED_STUBS="$stubs"
+}
+
+run_retired_installer() {
+  run env HOME="$RETIRED_HOME" PATH="$RETIRED_STUBS:$PATH" DOTFILES_PLAN_OS=macos \
+    DOTFILES_INSTALL_MODE=packages DOTFILES_ASSUME_YES=1 \
+    INSTALL_ZSH=false INSTALL_TMUX=false INSTALL_NEOVIM=false INSTALL_NOTIFY=false \
+    INSTALL_AI_CODECOMPANION=false INSTALL_AI_STATUSLINE=false INSTALL_AI_OPENCODE=false \
+    INSTALL_AI_COPILOT=false INSTALL_TERMINAL_GHOSTTY=false INSTALL_TERMINAL_ITERM2=false \
+    bash "$RETIRED_ROOT/scripts/install.sh"
+}
+
+@test "an earlier SSH MCP install is removed under the run's approval" {
+  retired_npm_fixture
+  mkdir -p "$RETIRED_HOME/.local/lib/node_modules/ssh-mcp"
+  printf '{}\n' >"$RETIRED_HOME/.local/lib/node_modules/ssh-mcp/package.json"
+  run_retired_installer
+  [[ "$output" == *"To remove"* ]]
+  [[ "$output" == *"ssh-mcp [remove]"* ]]
+  [ "$(cat "$BATS_TEST_TMPDIR/retired-npm.log")" = "uninstall -g --prefix $RETIRED_HOME/.local ssh-mcp" ]
+}
+
+@test "a host without SSH MCP plans no removal and never calls npm" {
+  retired_npm_fixture
+  run_retired_installer
+  [[ "$output" != *"ssh-mcp"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/retired-npm.log" ]
 }
 
 debian_node_bootstrap_fixture() {
