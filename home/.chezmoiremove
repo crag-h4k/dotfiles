@@ -1,6 +1,9 @@
 {{/* Files chezmoi should delete from the target on apply. */}}
 {{/* notify-lib.sh moved to ~/.config/notify/lib.sh (single-config refactor). */}}
 .tmux/notify-lib.sh
+{{/* The ghostty-hotkey agent now starts Ghostty at login. The old agent ran
+     /usr/bin/open, so Login Items listed it as "open". */}}
+Library/LaunchAgents/io.github.crag-h4k.dotfiles.ghostty.plist
 {{/* Gud remains the Zsh prompt name, but no longer names color artifacts. */}}
 .config/ghostty/themes/gud-theme.conf
 .config/statusline/gud-palette.sh
