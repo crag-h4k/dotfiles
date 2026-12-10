@@ -556,6 +556,98 @@ class OpenVikingRuntimeTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "login missing"):
                         self.helper.prepare_models({"vlm": {"model": "github_copilot/responses-model"}})
 
+    @contextlib.contextmanager
+    def copilot(self, token_text="synthetic-token", get_api_key=lambda: "synthetic-provider-key",
+                api_base="https://api.githubcopilot.com"):
+        with tempfile.TemporaryDirectory() as directory:
+            token = Path(directory) / "access-token"
+            token.write_text(token_text)
+            auth = types.SimpleNamespace(access_token_file=token, get_api_key=get_api_key,
+                                         get_api_base=lambda: api_base)
+            calls = []
+            fake_litellm = types.ModuleType("litellm")
+            fake_litellm.register_model = calls.append
+            modules = {"litellm": fake_litellm,
+                       "litellm.llms.github_copilot.authenticator": types.SimpleNamespace(Authenticator=lambda: auth),
+                       "litellm.llms.github_copilot.common_utils": types.SimpleNamespace(
+                           DEFAULT_GITHUB_COPILOT_API_BASE="https://api.githubcopilot.com",
+                           get_copilot_default_headers=lambda key: {"Authorization": "Bearer " + key})}
+            with patch.dict(os.sys.modules, modules), \
+                    patch.object(self.helper.urllib.request, "build_opener") as builder:
+                yield builder, calls
+
+    def test_run_starts_without_an_unavailable_model_and_says_so(self):
+        inventory = {"data": [{"id": "chat-model", "supported_endpoints": ["/chat/completions"]},
+                              {"id": "off-model", "policy": {"state": "disabled"}}]}
+        config = {"vlm": {"model": "github_copilot/off-model"},
+                  "embedding": {"dense": {"model": "github_copilot/chat-model"}}}
+        with self.copilot() as (builder, calls):
+            builder.return_value.open.side_effect = lambda *_, **__: io.BytesIO(json.dumps(inventory).encode())
+            with self.assertRaisesRegex(ValueError, "unavailable.*off-model"):
+                self.helper.prepare_models(config)
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.helper.prepare_models(config, strict=False)
+            self.assertIn("off-model", errors.getvalue())
+            self.assertEqual([next(iter(call)) for call in calls], ["github_copilot/chat-model"])
+
+    def test_run_starts_when_the_inventory_or_token_exchange_fails(self):
+        config = {"vlm": {"model": "github_copilot/chat-model"}}
+        with self.copilot() as (builder, calls):
+            builder.return_value.open.side_effect = urllib.error.URLError("offline")
+            with self.assertRaises(urllib.error.URLError):
+                self.helper.prepare_models(config)
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.helper.prepare_models(config, strict=False)
+            self.assertIn("URLError", errors.getvalue())
+            self.assertEqual(calls, [])
+        def exchange():
+            raise TimeoutError("synthetic-secret-detail")
+        with self.copilot(get_api_key=exchange) as (builder, calls):
+            with self.assertRaises(TimeoutError):
+                self.helper.prepare_models(config)
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.helper.prepare_models(config, strict=False)
+            self.assertIn("TimeoutError", errors.getvalue())
+            self.assertNotIn("synthetic-secret-detail", errors.getvalue())
+            builder.return_value.open.assert_not_called()
+
+    def test_run_still_requires_login_and_an_https_inventory_endpoint(self):
+        config = {"vlm": {"model": "github_copilot/chat-model"}}
+        with self.copilot(token_text="") as (builder, calls):
+            with self.assertRaisesRegex(ValueError, "login missing"):
+                self.helper.prepare_models(config, strict=False)
+        with self.copilot(api_base="http://api.githubcopilot.com") as (builder, calls):
+            with self.assertRaisesRegex(ValueError, "HTTPS"):
+                self.helper.prepare_models(config, strict=False)
+            builder.return_value.open.assert_not_called()
+
+    def test_only_the_service_run_action_is_lenient(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ov.conf"
+            path.write_text(json.dumps({"server": {"port": 1933}}))
+            bootstrap = types.SimpleNamespace(main=lambda: None)
+            modules = {"openviking_cli": types.ModuleType("openviking_cli"),
+                       "openviking_cli.server_bootstrap": bootstrap}
+            for action, strict in (("run", False), ("probe", True), ("bogus", True)):
+                with self.subTest(action=action), patch.dict(os.environ), \
+                        patch.dict(os.sys.modules, modules), \
+                        patch.object(os.sys, "argv", ["runtime.py", action, str(path)]), \
+                        patch.object(self.helper, "prepare_models") as prepare:
+                    if action == "bogus":
+                        with self.assertRaisesRegex(ValueError, "unknown runtime action"):
+                            self.helper.main()
+                    elif action == "probe":
+                        with patch.dict(os.sys.modules, {"openviking_cli.utils.config.open_viking_config": None}), \
+                                self.assertRaises(ImportError):
+                            self.helper.main()
+                    else:
+                        self.helper.main()
+                    prepare.assert_called_once()
+                    self.assertEqual(prepare.call_args.kwargs, {"strict": strict})
+
 
 class OpenVikingRenderTest(unittest.TestCase):
     def render(self, relative, features, os_name="darwin"):

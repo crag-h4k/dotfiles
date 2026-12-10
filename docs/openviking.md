@@ -174,9 +174,15 @@ There is no configured cloud fallback in the local profile.
 The managed runtime reads authenticated Copilot model inventory at startup and
 registers the selected models with LiteLLM in memory. This selects the native
 Responses route for Responses-only models such as Luna, without patching
-installed packages or requiring a private Python startup hook. An unavailable
-model or failed inventory request stops startup; no alternate provider is
-selected. Foreground login must finish before the service starts.
+installed packages or requiring a private Python startup hook. A missing
+Copilot login or a non-HTTPS inventory endpoint stops startup. An unavailable
+model, a failed token exchange, or a failed inventory request does not: the
+service starts, prints a warning to the server log, and skips the routing
+metadata for that model, so recall and search stay up while the model recovers.
+Extraction with a Responses-only model can fail until `openvikingctl restart`
+re-reads the inventory. `openvikingctl probe-models` stays strict and fails on
+the same conditions. No alternate provider is selected. Foreground login must
+finish before the service starts.
 
 ## Initialize and validate
 
