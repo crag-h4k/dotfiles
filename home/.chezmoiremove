@@ -23,6 +23,14 @@ Library/LaunchAgents/io.github.crag-h4k.dotfiles.ghostty.plist
 .config/opencode/plugin/copilot-tiers.ts
 .config/opencode/plugin/codex-quota.ts
 .config/opencode/plugin/provider-usage.ts
+{{/* SSH MCP is no longer managed. Its starter config directory goes; the package
+     itself is removed by the package plan, and a host's own profiles under
+     ~/.config/ssh-mcp are never touched. */}}
+.local/share/dotfiles/ssh-mcp
+{{/* attention-tabs alerts from the TUI now, so the right pane alerts on a shared
+     server. Left behind, the server notifier would fire a second time. */}}
+.config/opencode/plugin/notify.ts
+.config/opencode/plugin/notify-filter.mjs
 {{/* A managed package.json and package-lock.json once pinned the OpenCode V2 plugin
      runtime in ~/.config/opencode. sync-runtime.sh now installs it at the CLI's
      version without them, and the stale pins would downgrade a plain npm install

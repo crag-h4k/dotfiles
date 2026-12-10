@@ -90,21 +90,33 @@ package_action_try() {
     package_try "$label" "$@"
 }
 
+# Selections that follow another one. Init, apply, and the plan signature all
+# call this, so the approval saved at init matches the plan hashed at apply.
+install_flags_derive() {
+    [[ "${INSTALL_AI_CODECOMPANION:-false}" != true ]] || INSTALL_NEOVIM=true
+    [[ "${INSTALL_AI_OPENCHAMBER:-false}" != true ]] || INSTALL_AI_OPENCODE=true
+    # shellcheck disable=SC2034 # read by package-plan.sh and, through ${!flag}, the signature
+    INSTALL_AI_CAVEMAN="${INSTALL_AI_OPENCODE:-false}"
+}
+
 package_plan_signature() {
     local flag
     {
+        install_flags_derive
         printf '%s\n' "$_COMMON_SH_DIR" "$(os_detect)"
         for flag in INSTALL_ZSH INSTALL_TMUX INSTALL_NEOVIM INSTALL_NOTIFY \
-            INSTALL_AI_CODECOMPANION INSTALL_AI_STATUSLINE INSTALL_AI_OPENCODE \
-            INSTALL_AI_COPILOT INSTALL_AI_OPENVIKING INSTALL_AI_SSH_MCP INSTALL_AI_CAVEMAN INSTALL_TERMINAL_GHOSTTY INSTALL_TERMINAL_ITERM2; do
+            INSTALL_AI_CODECOMPANION INSTALL_AI_STATUSLINE INSTALL_AI_OPENCODE INSTALL_AI_OPENCHAMBER \
+            INSTALL_AI_COPILOT INSTALL_AI_OPENVIKING INSTALL_AI_CAVEMAN INSTALL_TERMINAL_GHOSTTY INSTALL_TERMINAL_ITERM2; do
             printf '%s=%s\n' "$flag" "${!flag:-false}"
         done
-        printf '%s\n' "${OPENCODE2_VERSION:-latest}" "${COPILOT_VERSION:-prerelease}" "${PREK_VERSION:-0.5.4}" "${OPENVIKING_VERSION:-0.5.1.1}"
+        printf '%s\n' "${OPENCODE2_VERSION:-latest}" "${COPILOT_VERSION:-prerelease}" "${PREK_VERSION:-0.5.4}" "${OPENVIKING_VERSION:-0.5.8}"
         cksum "$_COMMON_SH_DIR/package-plan.sh" "$_COMMON_SH_DIR/package-resolve.sh" "$_COMMON_SH_DIR/common.sh"
         cksum "$_COMMON_SH_DIR/../home/dot_config/opencode/npm-candidate.sh"
         for flag in "$_COMMON_SH_DIR/plan-neovim-packages.lua" "$_COMMON_SH_DIR/neovim-package-lib.lua" \
             "$_COMMON_SH_DIR/neovim-update-lib.lua" \
-            "$_COMMON_SH_DIR/install-neovim.sh" "$_COMMON_SH_DIR/install-openviking.sh" "$_COMMON_SH_DIR/install-caveman.sh" "$_COMMON_SH_DIR/update-neovim-packages.lua" \
+            "$_COMMON_SH_DIR/install-neovim.sh" "$_COMMON_SH_DIR/install-openviking.sh" "$_COMMON_SH_DIR/openviking-upgrade.py" \
+            "$_COMMON_SH_DIR/install-ai-runtime-group.sh" "$_COMMON_SH_DIR/install-ai-runtimes.py" \
+            "$_COMMON_SH_DIR/install-caveman.sh" "$_COMMON_SH_DIR/update-neovim-packages.lua" \
             "$_COMMON_SH_DIR/../home/dot_config/nvim/init.lua"; do
             [[ ! -f "$flag" ]] || cksum "$flag"
         done
@@ -132,7 +144,7 @@ package_plan_needs_confirmation() {
 }
 
 # The run's single approval also covers rows only resolvable after bootstrap
-# (SSH MCP on a fresh host, Git checkouts, Neovim packages). A resolved plan is
+# (Git checkouts, Neovim packages). A resolved plan is
 # covered when the run was approved and every source in it was already in the
 # approved plan; a source that was not still asks.
 package_plan_is_covered() {
@@ -192,40 +204,6 @@ package_plan_resolve_deferred_git() {
     ' >"$deferred"
     if ! package_plan_confirm "$deferred" "Git packages resolved after bootstrap"; then
         awk -F '\t' 'BEGIN { OFS="\t" } { $3="blocked"; $9="resolved Git plan was not approved"; print }' \
-            "$deferred" >"$merged"
-        cat "$merged" >"$deferred"
-    fi
-    awk -F '\t' 'NR == FNR { rows[$1 FS $2]=$0; next }
-        { key=$1 FS $2; if (key in rows) print rows[key]; else print }
-    ' "$deferred" "$DOTFILES_PACKAGE_PLAN" >"$merged"
-    mv "$merged" "$DOTFILES_PACKAGE_PLAN"
-    rm -f "$deferred"
-}
-
-package_plan_resolve_deferred_ssh_mcp() {
-    local source name status policy origin probe current target reason deferred merged
-    local -a _records=()
-    while IFS=$'\t' read -r source name status policy origin probe current target reason; do
-        if [[ "$source" == npm && "$name" == ssh-mcp && "$status" == check ]]; then
-            _records+=("$source"$'\t'"$name"$'\t'"$status"$'\t'"$policy"$'\t'"$origin"$'\t'"$probe")
-        fi
-    done <"$DOTFILES_PACKAGE_PLAN"
-    [[ "${#_records[@]}" -gt 0 ]] || return 0
-    # Node/npm may not exist when the initial plan is approved on a fresh host.
-    # Resolve only after bootstrap, then show the candidate; the approved plan covers it.
-    # shellcheck source-path=SCRIPTDIR
-    # shellcheck source=package-resolve.sh
-    source "$_COMMON_SH_DIR/package-resolve.sh"
-    _resolve_records
-    deferred=$(mktemp "${DOTFILES_PACKAGE_PLAN}.ssh-mcp.XXXXXX") || return 1
-    merged=$(mktemp "${DOTFILES_PACKAGE_PLAN}.merged.XXXXXX") || { rm -f "$deferred"; return 1; }
-    printf '%s\n' "${_records[@]}" | awk -F '\t' 'BEGIN { OFS="\t" }
-        $3 == "check" || $3 == "blocked" { $3="blocked"; $9="SSH MCP version unavailable after Node bootstrap" }
-        { print }
-    ' >"$deferred"
-    if package_plan_needs_confirmation "$deferred" &&
-        ! package_plan_confirm "$deferred" "SSH MCP resolved after Node bootstrap"; then
-        awk -F '\t' 'BEGIN { OFS="\t" } { $3="blocked"; $9="resolved SSH MCP version was not approved"; print }' \
             "$deferred" >"$merged"
         cat "$merged" >"$deferred"
     fi

@@ -48,14 +48,15 @@ class PackageRunTest(unittest.TestCase):
         self.temp.cleanup()
 
     def seed_config(
-        self, *, package_run=None, install_mode="configs", component_selection="1 2 3 4"
+        self, *, package_run=None, install_mode="configs", component_selection="1 2 3 4",
+        ai_selection="",
     ):
         config = self.root / "seed.toml"
         lines = [
             "[data]",
             f'componentSelection = "{component_selection}"',
             'gitSelection = "ignore_global"',
-            'aiSelection = ""',
+            f'aiSelection = "{ai_selection}"',
             'terminalSelection = ""',
             'palette = "dracula"',
             'zshTheme = "gud"',
@@ -194,6 +195,50 @@ class PackageRunTest(unittest.TestCase):
         resolver = self.repo / "scripts" / "package-resolve.sh"
         resolver.write_text(resolver.read_text(encoding="utf-8") + "\n# changed input\n", encoding="utf-8")
         self.assertNotEqual(render(), before)
+
+    def plan_signature(self, flags):
+        env = {key: value for key, value in os.environ.items() if not key.startswith("INSTALL_")}
+        env.update(flags)
+        result = subprocess.run(
+            ["bash", "-c", 'source "$1/scripts/common.sh"; package_plan_signature', "_", str(self.repo)],
+            env=env, capture_output=True, text=True, timeout=30, check=True,
+        )
+        return result.stdout
+
+    def test_approval_at_init_matches_the_plan_signature_at_apply(self):
+        # The approval saved by init is honored at apply only when both sides hash
+        # the same selection. A mismatch silently falls back to a second prompt.
+        env_log = self.root / "confirm.env"
+        (self.repo / "scripts" / "confirm-install.sh").write_text(
+            "#!/usr/bin/env bash\n"
+            'env >"$TEST_CONFIRM_ENV"\n'
+            "printf 'packages\\n'\n",
+            encoding="utf-8",
+        )
+        self.run_init(
+            self.seed_config(package_run=1, install_mode="packages",
+                             component_selection="1 2 3 4 5", ai_selection="4 8"),
+            extra_env={"DOTFILES_PACKAGE_UPDATE": "1", "TEST_CONFIRM_ENV": str(env_log)},
+        )
+        init_flags = dict(
+            line.split("=", 1) for line in env_log.read_text(encoding="utf-8").splitlines()
+            if line.startswith("INSTALL_")
+        )
+        self.assertEqual(init_flags["INSTALL_AI_OPENCODE"], "true")
+        template = (
+            self.repo / "home" / ".chezmoiscripts" / "run_after_00-install.sh.tmpl"
+        ).read_text(encoding="utf-8")
+        rendered = subprocess.run(
+            ["chezmoi", "--source", str(self.repo), "--config", str(self.root / "generated.toml"),
+             "execute-template"],
+            input=template, text=True, capture_output=True, timeout=30, check=True,
+        ).stdout
+        apply_flags = dict(
+            line[len("export "):].split("=", 1) for line in rendered.splitlines()
+            if line.startswith("export INSTALL_")
+        )
+        self.assertEqual(apply_flags["INSTALL_AI_OPENVIKING"], "true")
+        self.assertEqual(self.plan_signature(init_flags), self.plan_signature(apply_flags))
 
     def test_scoped_packages_increments(self):
         data = self.run_init(

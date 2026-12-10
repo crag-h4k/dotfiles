@@ -16,17 +16,16 @@ INSTALL_NOTIFY="${INSTALL_NOTIFY:-false}"
 INSTALL_AI_CODECOMPANION="${INSTALL_AI_CODECOMPANION:-false}"
 INSTALL_AI_STATUSLINE="${INSTALL_AI_STATUSLINE:-false}"
 INSTALL_AI_OPENCODE="${INSTALL_AI_OPENCODE:-false}"
+INSTALL_AI_OPENCHAMBER="${INSTALL_AI_OPENCHAMBER:-false}"
 INSTALL_AI_COPILOT="${INSTALL_AI_COPILOT:-false}"
 INSTALL_AI_OPENVIKING="${INSTALL_AI_OPENVIKING:-false}"
-INSTALL_AI_SSH_MCP="$INSTALL_AI_OPENCODE"
-INSTALL_AI_CAVEMAN="$INSTALL_AI_OPENCODE"
 INSTALL_TERMINAL_GHOSTTY="${INSTALL_TERMINAL_GHOSTTY:-false}"
 INSTALL_TERMINAL_ITERM2="${INSTALL_TERMINAL_ITERM2:-false}"
-[[ "$INSTALL_AI_CODECOMPANION" == true ]] && INSTALL_NEOVIM=true
+install_flags_derive
 OPENCODE2_VERSION="${OPENCODE2_VERSION:-latest}"
 COPILOT_VERSION="${COPILOT_VERSION:-prerelease}"
 PREK_VERSION="${PREK_VERSION:-0.5.4}"
-OPENVIKING_VERSION="${OPENVIKING_VERSION:-0.5.1.1}"
+OPENVIKING_VERSION="${OPENVIKING_VERSION:-0.5.8}"
 _plan_mode="${1:---records}"
 _status_result=planned
 _brew_inventory_loaded=0
@@ -202,6 +201,14 @@ _status() {
         return 0
     fi
     [[ "$_plan_mode" == --names ]] && return 0
+    if [[ "$source" == npm && "$policy" == remove ]]; then
+        if [[ -e "$HOME/.local/lib/node_modules/$name/package.json" ]]; then
+            _status_result=remove
+        else
+            _status_result=absent
+        fi
+        return 0
+    fi
     if [[ "$_plan_mode" == --resolved ]]; then
         case "$source" in
             apt|npm|github-release|pip|luarocks|uv-tool) return 0 ;;
@@ -244,6 +251,10 @@ _status() {
             command -v "$probe" >/dev/null 2>&1 && _status_result=installed
             ;;
         npm)
+            if [[ "$name" == "@openchamber/web" ]]; then
+                [[ ! -x "$HOME/.local/share/openchamber-web/current/bin/openchamber" ]] || _status_result=installed
+                return 0
+            fi
             local npm_prefix="$HOME/.local"
             [[ "$name" == "@opencode/cli" ]] && npm_prefix="$HOME/.local/share/opencode2"
             if _plan_approved; then
@@ -488,13 +499,16 @@ _build() {
     if [[ "$INSTALL_AI_OPENCODE" == true ]]; then
         _add npm @opencode/cli "https://www.npmjs.com/package/@opencode/cli" opencode2 "$(_version_policy "$OPENCODE2_VERSION")"
     fi
+    if [[ "$INSTALL_AI_OPENCHAMBER" == true ]]; then
+        _add npm @openchamber/web "https://www.npmjs.com/package/@openchamber/web" openchamber
+    fi
     # GitHub Copilot CLI: @github/copilot npm package into the ~/.local prefix
     # (scripts/install-copilot.sh), cross-platform, so it sits outside the OS case
     # like the other npm globals. npm is the only channel (no Homebrew/apt).
     [[ "$INSTALL_AI_COPILOT" == true ]] &&
         _add npm @github/copilot "https://www.npmjs.com/package/@github/copilot" copilot "$(_version_policy "$COPILOT_VERSION")"
-    [[ "$INSTALL_AI_SSH_MCP" == true ]] &&
-        _add npm ssh-mcp "https://www.npmjs.com/package/ssh-mcp" ssh-mcp
+    # SSH MCP is no longer managed; an earlier install is removed under this run's approval.
+    _add npm ssh-mcp "Legacy SSH MCP removal" ssh-mcp remove
     [[ "$INSTALL_AI_CAVEMAN" == true ]] &&
         _add npm @caveman-ai/cli "https://www.npmjs.com/package/@caveman-ai/cli (includes signed bin-v2.1.0 runtime)" caveman pinned:2.1.0
 
@@ -573,6 +587,9 @@ _display() {
                 printf '  %s%s [%s] - %s%s\n' "$tcolor" "$name" "$policy" "$origin" "$c_rst"
                 if [[ -n "${reason:-}" && "$reason" != - ]]; then
                     printf '    %s -> %s (%s)\n' "${current:--}" "${candidate:--}" "$reason"
+                fi
+                if [[ "$source" == uv-tool && "$name" == openviking ]]; then
+                    printf '    Existing state will be backed up; a running managed service will be restarted.\n'
                 fi
             done
         done

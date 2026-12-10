@@ -23,7 +23,7 @@ Select `ai > openviking` during `chezmoi init`. It is off by default and does
 not require OpenCode. Selecting both `openviking` and `opencode` registers the
 official `@openviking/opencode-plugin` package in the managed plugin section.
 
-Package mode previews OpenViking `0.5.1.1`, Python, and uv where needed. The
+Package mode previews OpenViking `0.5.8`, Python, and uv where needed. The
 installer creates an isolated, wheel-only Python environment, verifies its
 native engine and required imports, then switches the stable runtime pointer.
 Previous environments remain available. It prefers Python 3.13, then 3.12,
@@ -35,7 +35,8 @@ providers, or start services.
 Every apply ends with a read-only check. While `ai > openviking` is selected and
 the private configs are missing or the service does not answer `/ready`, it
 prints a red reminder naming `openvikingctl setup` or `openvikingctl enable` and
-this page. A ready service prints nothing.
+this page. A ready service also reports a runtime/server version mismatch, so an
+earlier pointer switch does not silently leave the old server running.
 
 The OpenCode integration pins the official plugin at `2026.10.7` for hooks only.
 Native MCP and native skill discovery provide the tools, three memory skills,
@@ -65,9 +66,9 @@ OpenViking listener remain local.
 The extraction model is not interchangeable. OpenViking's extraction loop wants
 its operations in one exact format, and a model that follows it loosely stores
 nothing. In isolated runs on synthetic sessions, GPT-6 Luna extracted memories on
-OpenViking 0.5.1.1 and 0.5.2, and Gemini 3.8 Flash did on 0.5.1.1. Claude Haiku
-5.5 failed to parse in the default format on both versions. With
-`memory.extraction_output_format` set to `json` (an upstream key with no
+OpenViking 0.5.1.1 and 0.5.2, and Gemini 3.8 Flash did on 0.5.1.1 and 0.5.8.
+Claude Haiku 5.5 failed to parse in the default format on 0.5.1.1 and 0.5.2.
+With `memory.extraction_output_format` set to `json` (an upstream key with no
 documentation) it finished as completed with nothing stored. Claude Sonnet 5.5
 also stored nothing on 0.5.1.1. Test a new model on a synthetic session and read
 the commit's `memory_diff.json` before trusting it, because a task can report
@@ -173,9 +174,15 @@ There is no configured cloud fallback in the local profile.
 The managed runtime reads authenticated Copilot model inventory at startup and
 registers the selected models with LiteLLM in memory. This selects the native
 Responses route for Responses-only models such as Luna, without patching
-installed packages or requiring a private Python startup hook. An unavailable
-model or failed inventory request stops startup; no alternate provider is
-selected. Foreground login must finish before the service starts.
+installed packages or requiring a private Python startup hook. A missing
+Copilot login or a non-HTTPS inventory endpoint stops startup. An unavailable
+model, a failed token exchange, or a failed inventory request does not: the
+service starts, prints a warning to the server log, and skips the routing
+metadata for that model, so recall and search stay up while the model recovers.
+Extraction with a Responses-only model can fail until `openvikingctl restart`
+re-reads the inventory. `openvikingctl probe-models` stays strict and fails on
+the same conditions. No alternate provider is selected. Foreground login must
+finish before the service starts.
 
 ## Initialize and validate
 
@@ -243,6 +250,33 @@ API-key authentication is required. The root key administers accounts only.
 `ovcli.conf`. It preserves an existing client key and does not print new keys.
 If an earlier bootstrap partially created accounts or users, inspect that
 private server's state rather than automatically rotating credentials.
+
+`openvikingctl rotate-root-key` replaces the root key in the private `ov.conf`
+with a fresh random one, without printing it. The agent's USER credential in
+`ovcli.conf` is untouched and keeps working, because the server checks the root
+key only for ROOT access. A running service is restarted to load the new key; a
+stopped one stays stopped. If the restart fails, the new key is already saved,
+so run `openvikingctl restart` yourself.
+
+A restart drops OpenCode's MCP connection to the service, and OpenCode does not
+reconnect on its own. It also keeps connection state per directory, so one
+reconnect fixes one project. After restarting, `rotate-root-key` waits for the
+service's `/ready`, then reconnects the `openviking` MCP server in every
+directory OpenCode has loaded and confirms each one. It only touches a
+directory that lost the connection, and it never starts OpenCode's background
+service. If OpenCode is not running, or a directory stays down, the command
+says so and prints the manual fix: `/mcps` in OpenCode, or
+
+```sh
+opencode2 api post '/api/experimental/mcp/openviking/connect?location[directory]=<project directory>'
+```
+
+Pass the directory in the query string. `opencode api --param` does not apply
+it, and the command's own working directory is ignored. `openvikingctl
+check-opencode` checks only OpenCode's default location, so a pass there does
+not cover every project. The connect and directory-listing routes are
+experimental or debug routes, so they can change between OpenCode releases;
+a failed reconnect never fails the rotation.
 
 After changing private configuration, validate it again and run
 `openvikingctl restart`. For shutdown, use `openvikingctl stop`; this disables
@@ -545,6 +579,9 @@ The global block follows generic catch-all rules, and the local transform adds
 the same exceptions to agent defaults. Plan, Explore, Auto, and custom
 read-only agents can use memory without enabling unrelated writes.
 New agents receive the same exceptions when the registry is rebuilt.
+The wildcard also covers tools added by server upgrades. OpenViking 0.5.8
+includes tools to resolve or update stored Privacy credentials and to invoke
+registered MCP tools, in addition to memory operations.
 
 The skill exceptions cover `openviking-*` and `ov-experience-memory`. These
 shared managed rules also allow the bundled `caveman_*` tools in every agent
@@ -629,14 +666,40 @@ set only `workspace` and the backends, so leave `ov.conf` alone.
 ## Upgrade OpenViking
 
 A version bump changes the pinned `OPENVIKING_VERSION` default and applies
-through the normal package flow, but the live store needs a manual sequence.
-Drain queued work first: tasks queued before an upgrade keep their old Working
-Memory semantics. Stop the service, copy the whole `~/.openviking` directory to
-private storage outside it, then apply the pin and restart. Verify `/ready`, a
-new session commit followed by a search for its extracted fact, and
-`openvikingctl check-opencode`. To roll back, stop the service, point the
-`current` runtime symlink back at the previous release, revert the pin, and
-restore the backup if anything wrote after the upgrade must be discarded.
+through the normal approved package flow. For an existing local store, the
+installer stages the new runtime, drains the queue, stops a running managed
+user service, and waits for shutdown. It locks the workspace, makes a private
+verified backup under `~/openviking-backups/`, then switches the runtime and
+restarts only a service that was running. An inactive service stays inactive.
+The package plan discloses the backup and possible restart before approval.
+Version and readiness checks connect directly to loopback without using HTTP
+proxies.
+
+Each backup contains a private manifest with source paths and SHA-256 checksums.
+Configured external local workspaces and client/server configuration files are
+included separately when needed. Each archive contains its source basename;
+inspect the manifest before restoring it to the source parent. Pending client
+operations, unknown services,
+remote backends, custom storage, account, observability, cache, Git, scheduler,
+or memory-template settings, disabled workspace locks, links, or special files
+require manual review: the installer refuses activation instead of guessing.
+If startup or readiness fails after activation, it preserves the store and
+backup for manual recovery rather than restoring over newer writes.
+Cancellation gives the OpenViking worker up to two minutes to restore the
+previous service when activation has not occurred. A forced kill or power loss
+can still leave the service stopped; inspect its status and backup before retrying.
+
+Verify `/ready`, a new session commit followed by a search for its extracted
+fact, and `openvikingctl check-opencode`. To roll back, stop the service, restore
+the pre-upgrade backup into clean paths, select the previous runtime, and revert
+the pin. Preserve the newer state separately first: restoring the backup omits
+writes made after it was taken. On macOS,
+`openvikingctl stop` disables the launch agent; use `openvikingctl enable` to
+start it again.
+
+OpenViking 0.5.8 no longer accepts `viking://session` URIs. Use the user-scoped
+session URIs instead. The server also enables `server.gc_freeze_on_startup` by
+default; set it to `false` in the private configuration to opt out.
 
 OpenViking `0.5` changes behavior this repository relies on. Working Memory is
 off by default, so commits no longer write archive overviews. `write` with

@@ -4,7 +4,7 @@
 # Authoring-time generator. Reads base16/base24 scheme YAMLs from the
 # tinted-theming/schemes submodule and writes the committed catalog
 # home/.chezmoidata/palettes.yaml plus the palette picker list in
-# home/.chezmoi.toml.tmpl.
+# home/.chezmoi.toml.tmpl (id, name, and the preview colors the picker draws).
 #
 # This NEVER runs at chezmoi apply/init. Downstream machines render the committed
 # YAML with zero Python, zero submodule, zero network. Run it here, commit the
@@ -49,7 +49,8 @@ when to run:
 # output_id is what data.palette stores and what the picker shows. The first
 # entry is the default. gruvbox-dark and tokyo-night keep their historical ids
 # so persisted selections do not break, while sourcing from the tinted-theming
-# scheme file named on the right.
+# scheme file named on the right. Append new rows: the typed picker numbers
+# themes by position.
 CURATED = [
     ("dracula", "Dracula", "base16/dracula.yaml"),
     ("catppuccin-mocha", "Catppuccin Mocha", "base16/catppuccin-mocha.yaml"),
@@ -66,6 +67,12 @@ CURATED = [
     ("kanagawa", "Kanagawa", "base16/kanagawa.yaml"),
     ("onedark", "One Dark", "base16/onedark.yaml"),
     ("solarized-dark", "Solarized Dark", "base16/solarized-dark.yaml"),
+    ("tokyo-night-moon", "Tokyo Night Moon", "base16/tokyo-night-moon.yaml"),
+    ("kanagawa-dragon", "Kanagawa Dragon", "base16/kanagawa-dragon.yaml"),
+    ("ayu-mirage", "Ayu Mirage", "base16/ayu-mirage.yaml"),
+    ("github-dark", "GitHub Dark", "base16/github-dark.yaml"),
+    ("monokai", "Monokai", "base16/monokai.yaml"),
+    ("material-palenight", "Material Palenight", "base16/material-palenight.yaml"),
 ]
 
 BEGIN = "GENERATED-PALETTES-BEGIN"
@@ -115,6 +122,27 @@ def contrast(a, b):
     la, lb = _rel_lum(a), _rel_lum(b)
     hi, lo = max(la, lb), min(la, lb)
     return (hi + 0.05) / (lo + 0.05)
+
+
+def rgb_triplet(h):
+    """Truecolor SGR parameters for a hex color: "r;g;b"."""
+    return ";".join(str(c) for c in _hex_to_rgb(h))
+
+
+_CUBE_LEVELS = (0, 95, 135, 175, 215, 255)
+
+
+def nearest_xterm256(h):
+    """Nearest xterm-256 index in the 6x6x6 cube (16-231) or the gray ramp
+    (232-255). Indexes 0-15 are skipped: terminals remap them to the theme."""
+    rgb = _hex_to_rgb(h)
+    cube = [min(range(6), key=lambda i: abs(_CUBE_LEVELS[i] - c)) for c in rgb]
+    gray = min(range(24), key=lambda i: abs(8 + 10 * i - sum(rgb) / 3))
+    candidates = [
+        (16 + 36 * cube[0] + 6 * cube[1] + cube[2], tuple(_CUBE_LEVELS[i] for i in cube)),
+        (232 + gray, (8 + 10 * gray,) * 3),
+    ]
+    return min(candidates, key=lambda c: sum((a - b) ** 2 for a, b in zip(rgb, c[1])))[0]
 
 
 def notify_tint(accent, base00):
@@ -199,6 +227,8 @@ CATALOG_KEYS_16 = [f"base0{c}" for c in "0123456789abcdef"]
 SEMANTIC_ORDER = ["background", "surface", "selection", "foreground", "comment",
                   "cursor", "black", "red", "green", "yellow", "blue", "purple",
                   "cyan", "white", "orange", "pink"]
+# Accent colors in the picker preview row, in hue order.
+PICKER_ACCENTS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple"]
 NOTIFY_ORDER = ["dark_red", "dark_purple", "dark_green", "dark_orange",
                 "dark_yellow", "dark_cyan", "dark_pink", "dark_blue"]
 
@@ -236,11 +266,22 @@ def emit_yaml(entries):
     return "\n".join(out).rstrip() + "\n"
 
 
+def _pair(h):
+    """(truecolor "r;g;b", nearest xterm-256 index) as a template list literal."""
+    return f'(list "{rgb_triplet(h)}" "{nearest_xterm256(h)}")'
+
+
 def emit_palettedefs(entries):
     lines = [f"{{{{- /* {BEGIN} (scripts/build-palettes.py; do not edit by hand) */ -}}}}",
+             "{{- /* Each color is (list \"r;g;b\" \"xterm-256 index\"): the picker draws a preview */ -}}",
+             "{{- /* row from them without color math. accents run red to purple.               */ -}}",
              "{{- $paletteDefs := list"]
     for e in entries:
-        lines.append(f'    (dict "id" "{e["id"]}" "name" "{e["name"]}")')
+        c = e["colors"]
+        accents = " ".join(_pair(c[k]) for k in PICKER_ACCENTS)
+        lines.append(f'    (dict "id" "{e["id"]}" "name" "{e["name"]}"')
+        lines.append(f'      "bg" {_pair(c["background"])} "fg" {_pair(c["foreground"])}')
+        lines.append(f'      "accents" (list {accents}))')
     lines.append("-}}")
     lines.append(f"{{{{- /* {END} */ -}}}}")
     return "\n".join(lines)

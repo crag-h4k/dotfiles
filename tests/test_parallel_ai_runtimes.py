@@ -13,11 +13,16 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("opencode2", "copilot", "ssh-mcp", "caveman", "openviking")
-NAMES = ("@opencode/cli", "@github/copilot", "ssh-mcp", "@caveman-ai/cli", "openviking")
-LEAF = '''import json, os, pathlib, sys, time
+PACKAGES = ("opencode2", "copilot", "caveman", "openviking")
+NAMES = ("@opencode/cli", "@github/copilot", "@caveman-ai/cli", "openviking")
+LEAF = '''import json, os, pathlib, signal, sys, time
 name = sys.argv[1]
 root = pathlib.Path(os.environ["TEST_ROOT"])
+if name == "openviking" and os.environ.get("TEST_OPENVIKING_CLEANUP") == "true":
+    def cleanup(_signum, _frame):
+        (root / "openviking-cleaned").write_text("finished")
+        sys.exit(0)
+    signal.signal(signal.SIGTERM, cleanup)
 if os.environ.get("TEST_REQUIRE_BOOTSTRAP") == "true" and not (root / "node-ready").exists():
     sys.exit(91)
 start = time.monotonic()
@@ -90,10 +95,9 @@ class ParallelRuntimesTest(unittest.TestCase):
     def test_groups_overlap_but_shared_prefix_stays_serial(self):
         result = self.run_install(TEST_BARRIER="true")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.result.read_text().strip(), "5 0 0")
+        self.assertEqual(self.result.read_text().strip(), "4 0 0")
         records = self.records()
-        for first, second in (("copilot", "ssh-mcp"), ("ssh-mcp", "caveman")):
-            self.assertLessEqual(records[first]["end"], records[second]["start"])
+        self.assertLessEqual(records["copilot"]["end"], records["caveman"]["start"])
         for package in ("opencode2", "copilot", "openviking"):
             self.assertEqual(records[package]["age"], "0")
         self.assertEqual(records["opencode2"]["opencode"], "1.2.3")
@@ -122,22 +126,22 @@ class ParallelRuntimesTest(unittest.TestCase):
             self.assertLessEqual(first["end"], second["start"])
 
     def test_failure_does_not_stop_other_installers(self):
-        result = self.run_install(TEST_FAIL="ssh-mcp")
+        result = self.run_install(TEST_FAIL="caveman")
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(self.result.read_text().strip(), "4 1 0")
+        self.assertEqual(self.result.read_text().strip(), "3 1 0")
         self.assertEqual(set(self.records()), set(PACKAGES))
 
     def test_current_and_blocked_entries_do_not_run(self):
-        self.write_plan(copilot="installed", **{"ssh-mcp": "blocked"})
+        self.write_plan(copilot="installed", caveman="blocked")
         result = self.run_install()
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(self.result.read_text().strip(), "3 1 1")
-        self.assertEqual(set(self.records()), {"opencode2", "caveman", "openviking"})
+        self.assertEqual(self.result.read_text().strip(), "2 1 1")
+        self.assertEqual(set(self.records()), {"opencode2", "openviking"})
 
     def test_node_failure_only_skips_node_consumers(self):
         result = self.run_install(DOTFILES_NODE_READY="false")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.result.read_text().strip(), "1 0 4")
+        self.assertEqual(self.result.read_text().strip(), "1 0 3")
         self.assertEqual(set(self.records()), {"openviking"})
 
     def test_unselected_runtimes_and_unapproved_plan_do_not_install(self):
@@ -161,6 +165,27 @@ class ParallelRuntimesTest(unittest.TestCase):
             proc.send_signal(signal.SIGTERM)
             proc.communicate(timeout=5)
             self.assertEqual(proc.returncode, 130)
+            self.assertFalse(self.result.exists())
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+
+    def test_termination_allows_openviking_to_finish_cleanup(self):
+        proc = subprocess.Popen(
+            [sys.executable, str(self.scripts / "install-ai-runtimes.py"), str(self.result)],
+            env={**self.env, "TEST_HANG": "true", "TEST_OPENVIKING_CLEANUP": "true"},
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        try:
+            deadline = time.monotonic() + 5
+            while len(list(self.root.glob("*.pids"))) != 3:
+                self.assertLess(time.monotonic(), deadline, "workers did not start")
+                time.sleep(0.01)
+            proc.send_signal(signal.SIGTERM)
+            proc.communicate(timeout=5)
+            self.assertEqual(proc.returncode, 130)
+            self.assertEqual((self.root / "openviking-cleaned").read_text(), "finished")
             self.assertFalse(self.result.exists())
         finally:
             if proc.poll() is None:
@@ -196,9 +221,9 @@ package_plan_resolve_deferred_git() { touch "$TEST_ROOT/git-started"; }
         )
 
     def test_top_level_bootstraps_first_and_reports_worker_failures(self):
-        result = self.run_top_level(TEST_FAIL="ssh-mcp")
+        result = self.run_top_level(TEST_FAIL="caveman")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("package run summary: ok=6 failed=1 skipped=0", result.stdout)
+        self.assertIn("package run summary: ok=5 failed=1 skipped=0", result.stdout)
         self.assertEqual(set(self.records()), set(PACKAGES))
         self.assertTrue((self.root / "git-started").exists())
 

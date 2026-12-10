@@ -18,8 +18,13 @@ case "$group" in
             package_action_try npm @opencode/cli "OpenCode V2 CLI and matching runtime" \
                 env OPENCODE2_VERSION="${target:-${OPENCODE2_VERSION:-latest}}" \
                 bash "$SCRIPT_DIR/install-opencode2.sh" || true
+            if [[ "${INSTALL_AI_OPENCHAMBER:-false}" == true ]]; then
+                package_action_try npm @openchamber/web "OpenChamber local web UI" \
+                    bash "$SCRIPT_DIR/install-openchamber.sh" || true
+            fi
         else
             package_skip "OpenCode V2 CLI and matching runtime; Node.js 24+ unavailable"
+            [[ "${INSTALL_AI_OPENCHAMBER:-false}" != true ]] || package_skip "OpenChamber; Node.js 24+ unavailable"
         fi
         ;;
     shared-npm)
@@ -36,12 +41,9 @@ case "$group" in
         fi
         if [[ "${INSTALL_AI_OPENCODE:-false}" == true ]]; then
             if [[ "${DOTFILES_NODE_READY:-false}" == true ]]; then
-                package_action_try npm ssh-mcp "SSH MCP" \
-                    env INSTALL_AI_SSH_MCP=true bash "$SCRIPT_DIR/install-ssh-mcp.sh" || true
                 package_action_try npm @caveman-ai/cli "Caveman CLI and signed runtime" \
                     env INSTALL_AI_CAVEMAN=true bash "$SCRIPT_DIR/install-caveman.sh" || true
             else
-                package_skip "SSH MCP; Node.js 24+ unavailable"
                 package_skip "Caveman; Node.js 24+ unavailable"
             fi
         fi
@@ -49,7 +51,7 @@ case "$group" in
     openviking)
         target=$(package_target uv-tool openviking)
         package_action_try uv-tool openviking "OpenViking isolated Python environment" \
-            env OPENVIKING_VERSION="${target:-${OPENVIKING_VERSION:-0.5.1.1}}" \
+            env OPENVIKING_VERSION="${target:-${OPENVIKING_VERSION:-0.5.8}}" \
             bash "$SCRIPT_DIR/install-openviking.sh" || true
         ;;
     *) die "unknown runtime group: $group" ;;

@@ -167,9 +167,9 @@ AGENT_STATE_DENIALS = (
 AGENT_STATE_DENIALS_START = "// dotfiles:agent-state-secret-denials:start"
 AGENT_STATE_DENIALS_END = "// dotfiles:agent-state-secret-denials:end"
 MCP_SELECTED = {{ if dig "components" "ai" "opencode" false . }}True{{ else }}False{{ end }}
-SSH_MCP_ENTRY = r'"ssh-mcp": {"type": "local", "command": ["/bin/sh", "-c", "exec \"$HOME/.local/bin/ssh-mcp\""], "disabled": true}'
 CAVEMAN_MCP_ENTRY = r'"caveman": {"type": "local", "command": ["/bin/sh", "-c", "exec \"$HOME/.local/bin/cavemanctl\" mcp"], "codemode": false, "disabled": true}'
-MCP_ENTRIES = (("ssh-mcp", SSH_MCP_ENTRY), ("caveman", CAVEMAN_MCP_ENTRY))
+MCP_ENTRIES = (("caveman", CAVEMAN_MCP_ENTRY),)
+RETIRED_MCP_COMMANDS = {"ssh-mcp": ["/bin/sh", "-c", 'exec "$HOME/.local/bin/ssh-mcp"']}
 
 
 def plan_handoff_rules(indent, followed=False):
@@ -1124,6 +1124,48 @@ def merge_openviking_permissions(block):
     return updated[2:-2]
 
 
+def drop_object_member(source, entries, entry):
+    """Delete one object member and its separator; every other byte stays."""
+    start = entry["start"]
+    line_start = source.rfind("\n", 0, start) + 1
+    own_line = not source[line_start:start].strip()
+    if entry["sep"] is not None:
+        end = entry["sep"] + 1
+        while end < len(source) and source[end] in " \t":
+            end += 1
+        if own_line and (end == len(source) or source[end] == "\n"):
+            return source[:line_start] + source[end + 1:]
+        return source[:start] + source[end:]
+    end = entry["end"]
+    tail = end
+    while tail > start and source[tail - 1] in " \t":
+        tail -= 1
+    if own_line and source[tail - 1] == "\n":
+        end = tail
+    result = source[:line_start if own_line else start] + source[end:]
+    index = entries.index(entry)
+    if index:
+        comma = entries[index - 1]["sep"]
+        result = result[:comma] + result[comma + 1:]
+    return result
+
+
+def drop_retired_servers(server_block):
+    """Remove retired bundled servers, but only while they still use the managed launcher."""
+    for name, command in RETIRED_MCP_COMMANDS.items():
+        _, _, members = scan(server_block)
+        member = next((item for item in members if item["name"] == name), None)
+        if member is None:
+            continue
+        try:
+            value, _ = jsonc_read(server_block[entry_value_start(server_block, member):member["end"]])
+        except ValueError:
+            continue
+        if isinstance(value, dict) and value.get("command") == command:
+            server_block = drop_object_member(server_block, members, member)
+    return server_block
+
+
 def seed_mcp(block):
     """Seed bundled registrations without replacing local MCP settings."""
     wrapped = "{\n" + block + "\n}"
@@ -1142,7 +1184,7 @@ def seed_mcp(block):
         offset = entry_value_start(mcp, servers)
         if mcp[offset] != "{":
             raise ValueError("mcp.servers is not an object")
-        server_block = mcp[offset:servers["end"]]
+        server_block = drop_retired_servers(mcp[offset:servers["end"]])
         for name, value in MCP_ENTRIES:
             open_server, close_server, server_entries = scan(server_block)
             if not any(item["name"] == name for item in server_entries):

@@ -12,6 +12,7 @@ eight nearly-matching copies.
 - [When to run the generator](#when-to-run-the-generator)
 - [base16 to semantic mapping](#base16-to-semantic-mapping)
 - [OpenCode V2 theme](#opencode-v2-theme)
+- [Picker preview](#picker-preview)
 - [Add a scheme](#add-a-scheme)
 - [Command line](#command-line)
 - [Submodule setup](#submodule-setup)
@@ -37,15 +38,24 @@ syntax colors aligned with the terminal ANSI palette.
 The `CURATED` list in `scripts/build-palettes.py`. Each row is
 `(output_id, display_name, source_scheme_file)`:
 
-- `output_id` is what `data.palette` stores and what the picker shows.
+- `output_id` is what `data.palette` stores and what the picker shows after the
+  name, as `(<output_id>)`.
 - `display_name` is the label in the picker.
 - `source_scheme_file` is the base16 or base24 YAML under the submodule.
 
 The submodule contains hundreds of schemes. Only rows in `CURATED` are emitted
-and validated. The first row, `dracula`, is the default.
+and validated. The first row, `dracula`, is the default. There are 21 rows.
+New rows go at the end: the typed menu numbers themes by position, so a number
+someone already knows must keep meaning the same theme.
 
 `gruvbox-dark` and `tokyo-night` retain their historical IDs so existing
 `data.palette` values keep working.
+
+Some upstream base16 files assign hues loosely. `github-dark` puts orange in
+`base08`, light blue in `base0B`, and red in `base0E`, so its semantic red is
+orange and its semantic green is light blue. The picker preview shows that
+honestly, and so do the notifications. Check a new scheme's swatches before
+keeping it.
 
 ## When to run the generator
 
@@ -130,13 +140,61 @@ OPENCODE_THEME_MODULE=/path/to/node_modules/@opencode/theme \
   node --test tests/test_opencode_theme.mjs
 ```
 
+## Picker preview
+
+The `theme` setup action in `chezmoi init` opens a picker that shows each
+theme as it will look. Chezmoi does not load `.chezmoidata` while it renders
+`home/.chezmoi.toml.tmpl`, so the generator also writes a small list into that
+template, between the `GENERATED-PALETTES-BEGIN` and `-END` markers. Each entry
+holds the id, the name, and the background, foreground, and seven accents (red,
+orange, yellow, green, cyan, blue, purple). A color is a pair: the truecolor
+`r;g;b` triplet and the nearest xterm-256 index. The generator does the color
+math, so the template needs none. The index search covers the 6x6x6 cube and
+the gray ramp (16 to 255) and skips 0 to 15, which terminals remap.
+
+Both pickers draw one row per theme: the name in the theme's foreground on its
+background, padded to a column, then the accents as two full blocks each, a
+reset, and the plain id.
+
+```text
+ Dracula              ██████████████  (dracula)
+```
+
+- With Gum, the rows are the `gum filter` options. Gum fuzzy-matches the plain
+  text and hands the choice back with the color stripped, so the template maps
+  it to a palette by the trailing `(<id>)`. The parentheses keep `gruvbox-dark`
+  and `gruvbox-dark-hard` apart. The current theme is listed first, so Enter
+  keeps it.
+- Without Gum (the usual first run, since `install.sh` installs Gum later), the
+  numbered list goes straight to the terminal and `promptString` asks only
+  `Enter a number; press Enter to keep <name>`. Numbers follow the order of
+  `CURATED`. Escape bytes stay out of the prompt text because chezmoi's prompt
+  mis-measures them.
+
+Color mode:
+
+| Environment | Rows |
+| --- | --- |
+| `NO_COLOR` set, or `TERM=dumb` | Plain text, no escapes |
+| `COLORTERM` is `truecolor` or `24bit` | `38;2;r;g;b` and `48;2;r;g;b` |
+| Anything else | `38;5;n` and `48;5;n` from the precomputed indexes |
+| Gum, with `TERM` starting `screen` or `tmux` | The 256-color indexes, even with `COLORTERM` set |
+
+The last row exists because Gum 2.x caps itself to 256 colors under tmux and
+quantizes truecolor badly (Dracula's gray background lands on navy). Explicit
+256-color codes pass through untouched. Matched letters in the filter lose the
+row's background while Gum highlights them; that is Gum's own styling.
+
+`DOTFILES_PALETTE`, `DOTFILES_NO_TUI`, a saved palette, and leaving the `theme`
+action unchecked behave as before and never open the picker.
+
 ## Add a scheme
 
 1. Find the scheme id under `vendor/tinted-schemes/base16/` or `base24/`.
 2. Add a row to `CURATED` in `scripts/build-palettes.py`.
 3. Regenerate both outputs, then commit the changed
    `home/.chezmoidata/palettes.yaml`, `home/.chezmoidata/opencode-theme.yaml`,
-   and `home/.chezmoi.toml.tmpl`:
+   and `home/.chezmoi.toml.tmpl` (its picker list carries the preview colors):
 
    ```sh
    python3 scripts/build-palettes.py

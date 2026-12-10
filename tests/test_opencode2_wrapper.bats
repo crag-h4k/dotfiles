@@ -123,8 +123,8 @@ arg=2.1.0" ]
 @test "native interactive updater runs at release age 0 over an inherited cooldown" {
   run env -u NPM_CONFIG_MIN_RELEASE_AGE_EXCLUDE TEST_NPM_POLICY=true NPM_CONFIG_MIN_RELEASE_AGE=3 "$WRAPPER"
   [ "$status" -eq 0 ]
-  [[ "$output" == *$'age=0\nexclude=unset\n'* ]]
-  [[ "$output" == *'arg=--standalone'* ]]
+  [[ "$output" == *$'age=0\nexclude=unset'* ]]
+  [[ "$output" != *'arg='* ]]
 }
 
 @test "wrapper sets release age 0 when none is inherited" {
@@ -201,17 +201,40 @@ arg=two words
 arg=--standalone" ]
 }
 
-@test "interactive launches default to standalone mode" {
+@test "interactive launches default to the shared background service" {
   run "$WRAPPER"
   [ "$status" -eq 0 ]
-  [ "$output" = "prefix=$PREFIX
-arg=--standalone" ]
+  [ "$output" = "prefix=$PREFIX" ]
 
   run "$WRAPPER" "$HOME/project"
   [ "$status" -eq 0 ]
   [ "$output" = "prefix=$PREFIX
+arg=$HOME/project" ]
+
+  run "$WRAPPER" -s ses_example
+  [ "$status" -eq 0 ]
+  [ "$output" = "prefix=$PREFIX
+arg=-s
+arg=ses_example" ]
+}
+
+@test "OPENCODE2_BACKGROUND_SERVICE=false opts a launch into a private server" {
+  run env OPENCODE2_BACKGROUND_SERVICE=false "$WRAPPER"
+  [ "$status" -eq 0 ]
+  [ "$output" = "prefix=$PREFIX
+arg=--standalone" ]
+
+  run env OPENCODE2_BACKGROUND_SERVICE=false "$WRAPPER" "$HOME/project"
+  [ "$status" -eq 0 ]
+  [ "$output" = "prefix=$PREFIX
 arg=--standalone
 arg=$HOME/project" ]
+
+  run env OPENCODE2_BACKGROUND_SERVICE=false "$WRAPPER" --server http://127.0.0.1:4096
+  [ "$status" -eq 0 ]
+  [ "$output" = "prefix=$PREFIX
+arg=--server
+arg=http://127.0.0.1:4096" ]
 }
 
 @test "explicit server modes are not rewritten" {
@@ -227,10 +250,55 @@ arg=--server
 arg=http://127.0.0.1:4096" ]
 }
 
-@test "background service opt-in and subcommands stay unchanged" {
+@test "local web launcher attaches through OpenChamber's shared-service mode" {
+  local web="$HOME/.local/share/openchamber-web/current/bin/openchamber"
+  local launcher="${BATS_TEST_DIRNAME}/../home/dot_local/bin/executable_openchamber-local"
+  local settings="$HOME/.config/openchamber/settings.json"
+  unset OPENCHAMBER_DATA_DIR
+  mkdir -p "${web%/*}" "${settings%/*}"
+  cat >"$WRAPPER" <<'SH'
+#!/bin/sh
+test "$*" = 'service start' && test -z "${OPENCODE_HOST:-}${OPENCODE_PASSWORD:-}"
+SH
+  # Every variable that pins an address or skips the shared lookup is dropped.
+  cat >"$web" <<'SH'
+#!/bin/sh
+set -eu
+test "$*" = 'serve --foreground --host 127.0.0.1 --port 3415'
+test -z "${OPENCODE_HOST:-}${OPENCODE_PORT:-}${OPENCHAMBER_OPENCODE_PORT:-}${OPENCODE_SKIP_START:-}"
+test -z "${OPENCHAMBER_SKIP_OPENCODE_START:-}${OPENCODE_PASSWORD:-}${OPENCODE_SERVER_PASSWORD:-}"
+test "$OPENCODE_BINARY" = "$HOME/.local/bin/opencode2"
+test "$OPENCHAMBER_RELAY_HOST" = off
+SH
+  chmod +x "$web"
+  printf '{"themeId":"x","useGlobalOpenCodeService":true}' >"$settings"
+  run env OPENCODE_HOST=http://example.invalid:1234 OPENCODE_PORT=1234 OPENCODE_SKIP_START=true \
+    OPENCODE_PASSWORD=stale "$launcher" --port 3415
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+
+  # Without shared-service mode OpenChamber would start a second OC2 server.
+  for content in '{"useGlobalOpenCodeService":false}' '[]' ''; do
+    printf '%s' "$content" >"$settings"
+    run "$launcher" --port 3415
+    [ "$status" -ne 0 ]
+  done
+  rm "$settings"
+  run "$launcher" --port 3415
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"shared OC2 service; run chezmoi apply"* ]]
+}
+
+@test "background service variable and subcommands stay unchanged" {
   run env OPENCODE2_BACKGROUND_SERVICE=true "$WRAPPER"
   [ "$status" -eq 0 ]
   [ "$output" = "prefix=$PREFIX" ]
+
+  run env OPENCODE2_BACKGROUND_SERVICE=false "$WRAPPER" service status
+  [ "$status" -eq 0 ]
+  [ "$output" = "prefix=$PREFIX
+arg=service
+arg=status" ]
 
   run "$WRAPPER" service status
   [ "$status" -eq 0 ]
@@ -366,7 +434,7 @@ print(v)' "${@:2}"
   # No popups: the wrapper must not turn system notifications on.
   [[ "$cli" != *notifications* ]]
   # The launch itself is unchanged.
-  [[ "$output" == *"arg=--standalone"* ]]
+  [[ "$output" != *"arg="* ]]
 }
 
 @test "an empty sound in notify.yaml becomes the shipped silence file" {
@@ -415,7 +483,7 @@ print(v)' "${@:2}"
   run env -u TMUX -u OPENCODE_CLI_CONFIG_CONTENT _NOTIFY_YQ_READY=1 _NOTIFY_YQ= "$WRAPPER"
   [ "$status" -eq 0 ]
   [ -z "$(cli_json "$output")" ]
-  [[ "$output" == *"arg=--standalone"* ]]
+  [[ "$output" != *"arg="* ]]
 }
 
 @test "the wrapper exports nothing when notify.yaml is missing" {
@@ -596,7 +664,7 @@ age() { # age <path>...: set an mtime well past the default 7 days, without foll
   [ -d "$HOME/agents/tmp" ]
   [ "$(mode_of "$HOME/agents/tmp")" = 700 ]
   [[ "$output" != *'opencode2:'* ]]
-  [[ "$output" == *'arg=--standalone'* ]]
+  [[ "$output" != *'arg='* ]]
 }
 
 @test "agent tmp: servers, runs, and updates inherit it; version and help probes do not" {

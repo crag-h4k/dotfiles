@@ -76,8 +76,6 @@ INSTALL_GIT_CONFIG="${INSTALL_GIT_CONFIG:-false}"
 # (touch/rm per-host still works). The claude_hooks sub-feature is file-gated in
 # home/.chezmoiignore, not here.
 INSTALL_AI_CODECOMPANION="${INSTALL_AI_CODECOMPANION:-false}"
-[[ "$INSTALL_AI_CODECOMPANION" == true ]] && INSTALL_NEOVIM=true
-export INSTALL_NEOVIM
 # statusline (opt-in, off by default). Config files are file-gated in
 # home/.chezmoiignore; this var gates only the runtime deps (jq + python3) the
 # statusline shells out to.
@@ -85,13 +83,12 @@ INSTALL_AI_STATUSLINE="${INSTALL_AI_STATUSLINE:-false}"
 # OpenCode V2 CLI (opt-in, off by default). The config, wrapper, and notifier are
 # file-gated in home/.chezmoiignore; this var gates the isolated binary install.
 INSTALL_AI_OPENCODE="${INSTALL_AI_OPENCODE:-false}"
+INSTALL_AI_OPENCHAMBER="${INSTALL_AI_OPENCHAMBER:-false}"
 # GitHub Copilot CLI (opt-in, off by default). npm @github/copilot into the
 # ~/.local prefix (scripts/install-copilot.sh). No config to file-gate; this var
 # gates only the binary install.
 INSTALL_AI_COPILOT="${INSTALL_AI_COPILOT:-false}"
 INSTALL_AI_OPENVIKING="${INSTALL_AI_OPENVIKING:-false}"
-INSTALL_AI_SSH_MCP="$INSTALL_AI_OPENCODE"
-INSTALL_AI_CAVEMAN="$INSTALL_AI_OPENCODE"
 # Shared notify runtime. AI-hook-only hosts still need notify.yaml, lib.sh, and
 # mikefarah yq even when neither Zsh nor tmux is selected as a component.
 INSTALL_NOTIFY="${INSTALL_NOTIFY:-false}"
@@ -104,6 +101,7 @@ INSTALL_NOTIFY="${INSTALL_NOTIFY:-false}"
 # chezmoi run_once path sets them explicitly from the terminal submenu selection.
 INSTALL_TERMINAL_GHOSTTY="${INSTALL_TERMINAL_GHOSTTY:-false}"
 INSTALL_TERMINAL_ITERM2="${INSTALL_TERMINAL_ITERM2:-false}"
+install_flags_derive
 DOTFILES_INSTALL_MODE="${DOTFILES_INSTALL_MODE:-packages}"
 [[ "$DOTFILES_INSTALL_MODE" == packages || "$DOTFILES_INSTALL_MODE" == configs ]] ||
     die "DOTFILES_INSTALL_MODE must be configs or packages"
@@ -116,7 +114,7 @@ main() {
         node_ready=false
     fi
     info "dotfiles installer: platform=$os"
-    info "components: zsh=$INSTALL_ZSH tmux=$INSTALL_TMUX neovim=$INSTALL_NEOVIM git.config=$INSTALL_GIT_CONFIG ai.codecompanion=$INSTALL_AI_CODECOMPANION ai.opencode=$INSTALL_AI_OPENCODE ai.copilot=$INSTALL_AI_COPILOT ai.openviking=$INSTALL_AI_OPENVIKING ai.ssh_mcp=$INSTALL_AI_SSH_MCP notify=$INSTALL_NOTIFY terminal.ghostty=$INSTALL_TERMINAL_GHOSTTY terminal.iterm2=$INSTALL_TERMINAL_ITERM2"
+    info "components: zsh=$INSTALL_ZSH tmux=$INSTALL_TMUX neovim=$INSTALL_NEOVIM git.config=$INSTALL_GIT_CONFIG ai.codecompanion=$INSTALL_AI_CODECOMPANION ai.opencode=$INSTALL_AI_OPENCODE ai.openchamber=$INSTALL_AI_OPENCHAMBER ai.copilot=$INSTALL_AI_COPILOT ai.openviking=$INSTALL_AI_OPENVIKING notify=$INSTALL_NOTIFY terminal.ghostty=$INSTALL_TERMINAL_GHOSTTY terminal.iterm2=$INSTALL_TERMINAL_ITERM2"
 
     # Confirm before any package-manager mutation. Decline degrades to the same
     # configs-only tail this function already runs for `configs` mode, for THIS
@@ -261,8 +259,20 @@ main() {
             *) die "unsupported OS: $(uname -s)" ;;
         esac
 
-        if [[ "$INSTALL_AI_OPENCODE" == true ]]; then
-            package_plan_resolve_deferred_ssh_mcp || warn "could not resolve deferred SSH MCP version"
+        # Retired npm tools are removed here, before any runtime group writes to
+        # the same ~/.local prefix.
+        local -a npm_remove=()
+        while IFS=$'\t' read -r src name status _policy origin probe _current target reason <&3; do
+            [[ "$src:$status" == npm:remove ]] || continue
+            npm_remove+=("$name")
+        done 3< "$DOTFILES_PACKAGE_PLAN"
+        if ((${#npm_remove[@]} > 0)); then
+            if command -v npm >/dev/null 2>&1; then
+                package_try "npm legacy tool removal" npm uninstall -g --prefix "$HOME/.local" "${npm_remove[@]}" || true
+            else
+                warn "npm legacy tool removal: npm is unavailable; skipped ${npm_remove[*]}"
+                _package_results_failed=$((_package_results_failed + 1))
+            fi
         fi
 
         [[ "$INSTALL_NEOVIM" == true ]] \
@@ -351,6 +361,6 @@ main() {
 }
 
 export INSTALL_ZSH INSTALL_TMUX INSTALL_NEOVIM INSTALL_NOTIFY INSTALL_AI_CODECOMPANION
-export INSTALL_AI_SSH_MCP INSTALL_AI_CAVEMAN
+export INSTALL_AI_CAVEMAN INSTALL_AI_OPENCHAMBER
 export INSTALL_AI_STATUSLINE INSTALL_AI_OPENCODE INSTALL_AI_COPILOT INSTALL_AI_OPENVIKING INSTALL_TERMINAL_GHOSTTY INSTALL_TERMINAL_ITERM2
 main "$@"

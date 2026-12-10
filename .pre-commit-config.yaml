@@ -141,11 +141,11 @@ repos:
         files: ^(home/dot_config/opencode/plugins/caveman\.js|tests/test_caveman_plugin\.mjs)$
 
       - id: test-private-managed-dirs
-        name: python (managed private skill and MCP directory modes)
+        name: python (managed private skill directory modes)
         entry: python3 -m unittest tests/test_private_managed_dirs.py
         language: system
         pass_filenames: false
-        files: ^(home/(\.chezmoi(ignore|external\.toml)|dot_local/share/(agent-skills/private_caveman(-review)?/\.keep|dotfiles/private_ssh-mcp/.*))|tests/test_private_managed_dirs\.py)$
+        files: ^(home/(\.chezmoi(ignore|external\.toml)|dot_local/share/agent-skills/private_caveman(-review)?/\.keep)|tests/test_private_managed_dirs\.py)$
 
       - id: test-openviking
         name: python (OpenViking private config and user services)
@@ -153,6 +153,13 @@ repos:
         language: system
         pass_filenames: false
         files: ^(home/(\.chezmoi(ignore|\.toml\.tmpl)|dot_local/(bin/executable_openvikingctl|share/dotfiles/openviking/.*)|Library/LaunchAgents/.*openviking.*|dot_config/systemd/user/dotfiles-openviking\.service)|scripts/(install-openviking\.sh|benchmark-openviking\.py)|tests/(test_openviking\.py|openviking-deployment-smoke\.py|fixtures/openviking/.*))$
+
+      - id: test-openviking-upgrade
+        name: python (guarded OpenViking upgrades)
+        entry: python3 -m unittest tests/test_openviking_upgrade.py
+        language: system
+        pass_filenames: false
+        files: ^(scripts/(install-openviking\.sh|openviking-upgrade\.py)|home/dot_local/bin/executable_openvikingctl|tests/test_openviking_upgrade\.py)$
 
       - id: test-openviking-import
         name: python (OpenViking reviewed-history import)
@@ -212,14 +219,14 @@ repos:
         exclude: \.tmpl$
 
       - id: typescript-syntax
-        name: typescript syntax and OpenCode notifier behavior
+        name: typescript syntax (OpenCode plugins)
         entry: node scripts/ts-syntax.js
         language: node
         additional_dependencies: ['typescript@5.7.2']
-        # The OpenCode notifier plugin is TypeScript and had no gate whatsoever:
-        # a parse error would install cleanly and only fail at runtime, inside a
-        # plugin host that swallows plugin errors. Syntax only; see the script.
-        files: ^(home/dot_config/opencode/(plugins/session-workflow/.*\.(ts|tsx)|plugin/(.*\.ts|notify-(filter|shim)\.mjs)|v2-plugins/.*\.(ts|tsx))|scripts/ts-syntax\.js|tests/test_opencode_notify_plugin\.js)$
+        # OpenCode plugins in TypeScript had no gate whatsoever: a parse error
+        # would install cleanly and only fail at runtime, inside a plugin host
+        # that swallows plugin errors. Syntax only; see the script.
+        files: ^(home/dot_config/opencode/(plugins/session-workflow/.*\.(ts|tsx)|plugin/.*\.ts|v2-plugins/.*\.(ts|tsx))|scripts/ts-syntax\.js)$
 
       - id: validate-palettes
         name: validate shared palettes render
@@ -282,13 +289,6 @@ repos:
         pass_filenames: false
         files: ^(home/dot_config/opencode/(plugins/session-workflow/.*|plugin/notify-shim\.mjs)|tests/test_opencode_session_workflow(_plugin\.js|\.mjs))$
 
-      - id: test-opencode-notify-filter
-        name: node test (opencode notifier)
-        entry: node --test tests/test_opencode_notify_filter.mjs
-        language: system
-        pass_filenames: false
-        files: ^(home/dot_config/opencode/plugin/notify(-(filter|shim)\.mjs|\.ts)|tests/test_opencode_notify_filter\.mjs)$
-
       - id: build-palettes-check
         name: palette catalog matches base16 schemes
         entry: python3 scripts/build-palettes.py --check
@@ -305,7 +305,7 @@ repos:
         language: node
         additional_dependencies: ['bats@1.13.0']
         pass_filenames: false
-        files: ^(home/(\.chezmoi\.toml\.tmpl|\.chezmoitemplates/dotfiles-dir)|tests/test_palette_init\.bats)$
+        files: ^(home/(\.chezmoi\.toml\.tmpl|\.chezmoitemplates/dotfiles-dir|\.chezmoidata/palettes\.yaml)|scripts/build-(palettes|opencode-theme)\.py|tests/(test_palette_init\.bats|ctty_run\.py))$
 
       - id: bats-user-dirs
         name: bats (worktrees and agent directories)
@@ -385,6 +385,13 @@ repos:
         pass_filenames: false
         files: ^(home/dot_config/opencode/modify_private_cli\.json\.tmpl|tests/test_merge_opencode_cli\.py)$
 
+      - id: pytest-merge-openchamber-settings
+        name: pytest openchamber settings.json (modify_private_settings.json.tmpl)
+        entry: uv run --with pytest pytest tests/test_merge_openchamber_settings.py -v
+        language: system
+        pass_filenames: false
+        files: ^(home/(dot_config/openchamber/modify_private_settings\.json\.tmpl|\.chezmoiignore)|tests/test_merge_openchamber_settings\.py)$
+
       - id: pytest-statusline-tokens
         name: pytest statusline (statusline-tokens.py)
         entry: uv run --with pytest pytest tests/test_statusline_tokens.py -v
@@ -399,7 +406,7 @@ repos:
         language: node
         additional_dependencies: ['bats@1.13.0']
         pass_filenames: false
-        files: ^(\.gitignore|config/linters/gitleaks\.toml|\.pre-commit-config\.yaml|home/dot_(gitconfig|config/notify/.*|config/opencode/(plugin/notify\.ts|(?:npm-candidate|executable_sync-runtime)\.sh)|config/nvim/(init\.lua|lua/gitleaks\.lua)|zsh/(aliases|custom/functions/notify-process\.zsh))|home/dot_claude/executable_statusline-command\.sh|home/dot_local/bin/executable_opencode2|scripts/(bats-files|common|confirm-install|install[^/]*|ai-setup-notice|package-plan|package-resolve|neovim-update-lib|neovim-package-lib|plan-neovim-packages|update-neovim-packages)\.(sh|lua)|home/dot_claude/modify_settings\.json\.tmpl|home/dot_codex/modify_private_config\.toml\.tmpl|tests/(pty_run|tmux_client)\.py|tests/test_(confirm_install|install_gate|lib|process|statusline_command|render_modify_shim|package_plan|package_reconcile|package_git_plan|pinned_palette|neovim_package_plan|package_updates|git_externals|git_override|tooling|opencode_events|opencode2_wrapper|ai_setup_notice)\.bats|tests/test_neovim_update\.lua|tests/fixtures/.*)$
+        files: ^(\.gitignore|config/linters/gitleaks\.toml|\.pre-commit-config\.yaml|home/dot_(gitconfig|config/notify/.*|config/opencode/(plugin/notify-shim\.mjs|v2-plugins/attention-tabs/sink\.mjs|(?:npm-candidate|executable_sync-runtime)\.sh)|config/nvim/(init\.lua|lua/gitleaks\.lua)|zsh/(aliases|custom/functions/notify-process\.zsh))|home/dot_claude/executable_statusline-command\.sh|home/dot_local/bin/executable_(opencode2|openchamber-local)|scripts/(bats-files|common|confirm-install|install[^/]*|ai-setup-notice|package-plan|package-resolve|neovim-update-lib|neovim-package-lib|plan-neovim-packages|update-neovim-packages)\.(sh|lua)|home/dot_claude/modify_settings\.json\.tmpl|home/dot_codex/modify_private_config\.toml\.tmpl|tests/(pty_run|tmux_client)\.py|tests/test_(confirm_install|install_gate|lib|process|statusline_command|render_modify_shim|package_plan|package_reconcile|package_git_plan|pinned_palette|neovim_package_plan|package_updates|git_externals|git_override|tooling|opencode_events|opencode2_wrapper|ai_setup_notice)\.bats|tests/test_neovim_update\.lua|tests/fixtures/.*)$
 
       - id: bats-tmux-startup
         name: bats (tmux startup config selection)

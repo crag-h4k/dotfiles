@@ -21,11 +21,12 @@
   - [OpenCode Option word keys](#opencode-option-word-keys)
   - [OpenCode idle locations](#opencode-idle-locations)
   - [OpenCode server plugins](#opencode-server-plugins)
+  - [OpenChamber settings](#openchamber-settings)
 - [Terminal (tmux) behavior](#terminal-tmux-behavior)
   - [Status bar](#status-bar)
 - [Statusline (Claude / Codex)](#statusline-claude--codex)
 - [OpenViking memory](#openviking-memory)
-- [SSH MCP for OpenCode V2](#ssh-mcp-for-opencode-v2)
+- [Retired: SSH MCP](#retired-ssh-mcp)
 - [Caveman compression](#caveman-compression)
 - [Secret scanning](#secret-scanning)
 - [Docker and Terraform checks](#docker-and-terraform-checks)
@@ -198,7 +199,7 @@ exported by every npm entrypoint dotfiles drives:
 
 - package-mode applies (`chezmoi apply`, `chezmoi update`, `cup`), including the
   package plan's inventory and candidate lookups;
-- the npm installers for OpenCode, Copilot, SSH MCP, Caveman, and the Neovim
+- the npm installers for OpenCode, Copilot, Caveman, and the Neovim
   npm tools, plus any Mason install the Neovim package step starts;
 - runtime synchronization, which `opencode2` also runs at launch;
 - the managed `opencode2` wrapper.
@@ -314,7 +315,7 @@ Worktrees: ~/src/worktrees
 ```text
 AI tools  (space toggles, enter confirms, esc cancels):
 Agent workspace: $HOME/agents
-> • opencode - OpenCode V2 + managed standalone wrapper + tmux notifier
+> • opencode - OpenCode V2 + managed wrapper (shared service) + tmux notifier
   ...
   • workspace - change the agent workspace folder (unchecked keeps it)
 ```
@@ -545,7 +546,7 @@ Ordinary preferences belong in `cli.json` through **Open settings**; see
 keeps and what it resets.
 
 The wrapper sources `override.zsh` after resolving its isolated `binary` and
-classifying `interactive` and `explicit_server`, before choosing standalone
+classifying `interactive` and `explicit_server`, before choosing the server
 mode. The override can export environment variables or execute `"$binary"`
 with local server arguments. Credentials can be sourced from the ignored
 `~/.config/opencode/remote.env`; keep them out of the public source tree.
@@ -1051,6 +1052,30 @@ competing entry. A different managed reference requires a source change;
 a disable control does not transfer version ownership. The existing retirement
 of the singular V1 `plugin` key is unchanged.
 
+### OpenChamber settings
+
+With `ai > openchamber` selected, chezmoi merges two keys into
+`~/.config/openchamber/settings.json` through
+`modify_private_settings.json.tmpl`. The OpenChamber desktop app and
+`openchamber-local` both read and rewrite this file, so the merge leaves the rest
+alone and writes the same two-space layout OpenChamber does. An app write
+followed by an apply is not a diff. The target is mode `0600` because the app
+keeps client tokens and an optional UI password in it.
+
+| Class | Keys | On every apply |
+| --- | --- | --- |
+| Enforced | `opencodeBinary` (the managed `~/.local/bin/opencode2`), `useGlobalOpenCodeService` (`true`) | Reset to the managed value |
+| Kept | Everything else, including desktop hosts, tokens, window state, projects, and keys newer releases add | Untouched, in order |
+
+`useGlobalOpenCodeService` is OpenChamber 2.8.0's shared-service mode. With it
+on, OpenChamber attaches to the OC2 background service the TUI uses instead of
+starting its own server. Turning it off in OpenChamber's OpenCode Server settings
+lasts until the next apply. Deselecting the `openchamber` component stops the
+merge; the last values stay in the file until you change them in OpenChamber. A
+file that is not a JSON object, such as one caught mid-write, is left unchanged
+with a warning. Everything else under `~/.config/openchamber` is ignored by
+chezmoi.
+
 ### Ordering
 
 Ghostty defers included files until after the config that names them, so its
@@ -1247,43 +1272,20 @@ Use `openvikingctl stop` before deselecting the component; configuration and
 memory are retained. See [OpenViking local memory](openviking.md) for setup,
 provider selection, and performance measurements.
 
-## SSH MCP for OpenCode V2
+## Retired: SSH MCP
 
-Selecting `ai > opencode` installs the npm `latest` release of `ssh-mcp` and seeds
-`mcp.servers.ssh-mcp` disabled. It has no individual picker entry.
-In package mode, each `chezmoi apply` or `chezmoi update` checks for a newer
-release and offers it in the package plan. The approved version is installed;
-configs-only mode does not check or upgrade packages. Package confirmation is
-still required for a pending upgrade unless unattended mode is explicitly enabled.
-On a fresh host without npm, SSH MCP's version is resolved after Node bootstrap,
-displayed, and installed under the package plan's single approval. An unresolved
-version is not installed.
-It uses a local stdio connection; no remote SSH service or key is installed by
-dotfiles.
+Dotfiles no longer installs, registers, or seeds SSH MCP. A host that still has
+it gets the cleanup under the package plan's single approval:
 
-The managed starter is at
-`~/.local/share/dotfiles/ssh-mcp/config-starter.toml`. Copy it to your private
-SSH MCP config (`~/.config/ssh-mcp/config.toml` on Linux, or
-`~/Library/Application Support/ssh-mcp/config.toml` on macOS), add only the
-hosts you want accessible, and set the directory to mode 0700 and file to
-0600. The starter requires approval for every command; its example profile
-is commented out. Use an SSH agent or a private key reference, and verify and
-pin each host's fingerprint before connecting. The upstream SSH transport
-does not use OpenSSH's `known_hosts`; without a pin, trust on first use is
-forgotten when the MCP process restarts.
+- the plan lists `ssh-mcp` under "To remove" when
+  `~/.local/lib/node_modules/ssh-mcp` exists, and the installer runs
+  `npm uninstall -g --prefix ~/.local ssh-mcp`; a host without it sees nothing;
+- the OpenCode merge deletes `mcp.servers.ssh-mcp` while it still runs the
+  managed `~/.local/bin/ssh-mcp` launcher, and leaves a customized entry alone;
+- apply removes the old starter directory `~/.local/share/dotfiles/ssh-mcp`.
 
-The private TOML, keys, SSH config, and host profiles are not managed. The
-OpenCode merge adds `ssh-mcp` only when absent and never replaces a local entry.
-Chezmoi installs the public starter directory with owner-only access (`700`);
-the live host-profile configuration remains separate and unmanaged. A repeated
-apply should not loosen either directory or produce a mode-only status diff.
-To enable it, set `"disabled": false` on `mcp.servers.ssh-mcp` in your global
-`~/.config/opencode/opencode.jsonc` and reload OpenCode. Set it back to `true`
-to turn it off. Chezmoi preserves either choice on subsequent applies.
-Deselecting OpenCode stops future package
-checks but does not delete a previously installed binary or registration;
-disable the entry before deselecting it. OpenCode tool permissions and the
-SSH MCP profile's role and approval rules are independent checks.
+Your own `~/.config/ssh-mcp` profiles, keys, and SSH config are never touched.
+Configs-only mode skips the uninstall; the merge and starter cleanup still run.
 
 ## Caveman compression
 

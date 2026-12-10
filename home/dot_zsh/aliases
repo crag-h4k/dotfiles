@@ -84,23 +84,19 @@ alias "bim"="nvim"
 alias "cd.."="cd .."
 alias "vm"="mv"
 alias "calude"="claude"
-# OpenCode V2 standalone mode keeps per-pane notifications mapped correctly.
+# OpenCode V2 attaches to the shared background service by default: one server
+# for every pane, ~864 MB less per pane, one session list that every TUI keeps
+# current. oc2sa gives that launch a private per-pane server instead.
 #
-# The notifier bridge (plugins/notify.ts) runs inside the OpenCode server and its
-# only pane signal is that server's own $TMUX_PANE, fixed when the server starts.
-# --standalone makes the server a child of the TUI, so one server maps to one
-# pane and the value stays correct. The shared background service is one process
-# for every session in every pane, holding a single pane id: with N panes, N-1
-# sessions notify the wrong pane. That is not staleness a restart fixes, though
-# it also goes stale once its original pane closes.
+# Notifications stay per pane either way: the attention-tabs plugin alerts from
+# inside each TUI, which knows its own pane. On the shared service only the TUI
+# that shows a session, or showed it last, alerts for it.
 #
-# oc2 is a temporary compatibility alias. oc2bg is the deliberate opt-in to the
-# shared service, and
-# it costs ~864 MB less per pane in exchange for losing per-pane notifications.
+# oc2 is a temporary compatibility alias.
 alias "oc"="command opencode2"
 alias "opencode"="command opencode2"
 alias "oc2"="command opencode2"
-alias "oc2bg"="OPENCODE2_BACKGROUND_SERVICE=true command opencode2"
+alias "oc2sa"="OPENCODE2_BACKGROUND_SERVICE=false command opencode2"
 alias "clank"="opencode2"
 alias "clanka"="opencode2"
 alias "clanker"="opencode2"

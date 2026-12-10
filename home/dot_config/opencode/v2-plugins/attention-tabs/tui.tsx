@@ -1,12 +1,14 @@
 /** @jsxImportSource @opentui/solid */
 // ~/.config/opencode/v2-plugins/attention-tabs/tui.tsx
-// Tab-aware attention for OpenCode V2: ranked tab order, jump, toast, banner, and
-// an optional tmux tint. The logic lives in controller.mjs; this file supplies the
-// Solid reactivity and the banner element.
+// Tab-aware attention for OpenCode V2: ranked tab order, jump, toast, banner,
+// alerts for the sessions this TUI owns, and an optional tmux or terminal tint.
+// The logic lives in controller.mjs; this file supplies the Solid reactivity,
+// the banner element, and the terminal's key, mouse and focus events.
 import { Plugin } from "@opencode/plugin/tui"
 import type { Context } from "@opencode/plugin/tui/context"
 import { createEffect, createMemo, on, Show, untrack } from "solid-js"
 import { createController } from "./controller.mjs"
+import { watchMouse } from "./sink.mjs"
 
 const ROLE = { permission: "warning", error: "error", question: "info", completion: "success" } as const
 
@@ -57,7 +59,29 @@ export default Plugin.define({
 
     context.keymap.layer(() => ({ mode: "global", priority: 10, commands: ctl.commands() }))
 
+    // Outside tmux the terminal sink needs input that tmux would otherwise see: a
+    // keypress or a mouse press clears an alert tint, and focus reports gate new
+    // ones. These are renderer internals, not plugin API, so their absence only
+    // disables the dismissal or the gate.
+    const renderer = context.renderer as unknown as {
+      root?: Parameters<typeof watchMouse>[0]
+      keyInput?: { on?: (name: string, fn: () => void) => void; off?: (name: string, fn: () => void) => void }
+      on?: (name: string, fn: () => void) => void
+      off?: (name: string, fn: () => void) => void
+    }
+    const onKey = () => ctl.dismiss()
+    const onFocus = () => ctl.terminalFocus(true)
+    const onBlur = () => ctl.terminalFocus(false)
+    renderer.keyInput?.on?.("keypress", onKey)
+    renderer.on?.("focus", onFocus)
+    renderer.on?.("blur", onBlur)
+    const stopMouse = watchMouse(renderer.root, onKey)
+
     return () => {
+      stopMouse()
+      renderer.keyInput?.off?.("keypress", onKey)
+      renderer.off?.("focus", onFocus)
+      renderer.off?.("blur", onBlur)
       for (const remove of removers) remove()
       ctl.dispose()
     }

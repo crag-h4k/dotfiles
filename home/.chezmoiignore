@@ -1,5 +1,8 @@
 # home/.chezmoiignore
 # Agent contracts describe repository work; never deploy them into a home.
+{{ if and (dig "components" "ai" "openchamber" false .) (not (dig "components" "ai" "opencode" false .)) -}}
+{{ fail "ai.openchamber requires ai.opencode; select openchamber in chezmoi init or enable both keys" -}}
+{{ end -}}
 AGENTS.md
 **/AGENTS.md
 {{ if dig "components" "ai" "opencode" false . -}}
@@ -45,11 +48,24 @@ AGENTS.md
 .config/opencode/cli.override.json
 .config/opencode/override.zsh
 .config/opencode/remote.env
-.config/ssh-mcp
 .config/opencode/v2-plugins/local
 .tmux/conf.d/override.conf
 .tmux/plugins
 .local/share/opencode2
+# The web runtime and OpenChamber's own devices, sessions and credentials stay
+# local. With openchamber selected, settings.json alone is merge-managed.
+.local/share/openchamber-web
+{{ if dig "components" "ai" "openchamber" false . -}}
+.config/openchamber/*
+!.config/openchamber/settings.json
+{{ else -}}
+.config/openchamber
+{{ end -}}
+.local/state/opencode
+.local/share/opencode
+{{ if not (dig "components" "ai" "openchamber" false .) -}}
+.local/bin/openchamber-local
+{{ end -}}
 # OpenViking owns its private configuration, credentials, memory, and runtime.
 .openviking
 .local/share/openviking
@@ -127,9 +143,6 @@ Library/Application Support
 .agents/skills/openviking-import
 {{ end -}}
 {{ if not (dig "components" "ai" "opencode" false .) -}}
-.local/share/dotfiles/ssh-mcp
-{{ end -}}
-{{ if not (dig "components" "ai" "opencode" false .) -}}
 .local/bin/cavemanctl
 .local/share/dotfiles/caveman
 .local/share/agent-skills/caveman
@@ -162,7 +175,7 @@ Library/LaunchAgents/io.github.crag-h4k.dotfiles.openviking.plist
 .tmux
 {{ end -}}
 {{/* notify subsystem is needed by the zsh process notifier, tmux integration,
-     Claude hooks, Codex hooks, or the OpenCode V2 notifier bridge. Keep
+     Claude hooks, Codex hooks, or OpenCode V2's attention-tabs alerts. Keep
      this condition aligned with INSTALL_NOTIFY in
      .chezmoiscripts/run_once_after_00-install.sh.tmpl. */}}
 {{ if and
@@ -212,7 +225,7 @@ Library/LaunchAgents/io.github.crag-h4k.dotfiles.openviking.plist
 {{ if not (dig "components" "ai" "codex_hooks" false .) -}}
 .codex/hooks/notify-tmux.sh
 {{ end -}}
-{{/* OpenCode V2 config, native notifier plugin, and managed
+{{/* OpenCode V2 config, the notifier shim helper, and managed
      wrapper install only when ai > opencode is selected.
      opencode.jsonc and cli.json are MERGE-managed via modify_opencode.jsonc.tmpl
      and modify_private_cli.json.tmpl: chezmoi asserts their owned keys and
@@ -222,8 +235,6 @@ Library/LaunchAgents/io.github.crag-h4k.dotfiles.openviking.plist
 .config/opencode/opencode.jsonc
 .config/opencode/cli.json
 .config/opencode/themes/gud-lucent.json
-.config/opencode/plugin/notify.ts
-.config/opencode/plugin/notify-filter.mjs
 .config/opencode/plugin/notify-shim.mjs
 .config/opencode/sync-runtime.sh
 .config/opencode/v2-plugins
