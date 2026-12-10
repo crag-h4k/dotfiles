@@ -304,7 +304,7 @@ repos:
         language: node
         additional_dependencies: ['bats@1.13.0']
         pass_filenames: false
-        files: ^(home/(\.chezmoi\.toml\.tmpl|\.chezmoitemplates/dotfiles-dir)|tests/test_palette_init\.bats)$
+        files: ^(home/(\.chezmoi\.toml\.tmpl|\.chezmoitemplates/dotfiles-dir|\.chezmoidata/palettes\.yaml)|scripts/build-(palettes|opencode-theme)\.py|tests/(test_palette_init\.bats|ctty_run\.py))$
 
       - id: bats-user-dirs
         name: bats (worktrees and agent directories)

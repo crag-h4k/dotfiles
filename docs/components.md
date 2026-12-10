@@ -651,10 +651,14 @@ prompting.
 The palette picker opens only when the `theme` setup action is selected.
 Otherwise init keeps the current value.
 
-With Gum, the picker lists human-readable names, supports type-to-filter, and
-preselects the current scheme. Without Gum, a numbered list replaces the
-searchable picker. Interactive use never requires memorizing a palette ID. The
-result is stored as `data.palette`, with Dracula as the default.
+With Gum, the picker lists each theme as a colored row (its name on its own
+background, then its accents), supports type-to-filter, and lists the current
+theme first so Enter keeps it. Without Gum, the same rows appear as a numbered
+list and a short prompt asks for a number. Interactive use never requires
+memorizing a palette ID. The result is stored as `data.palette`, with Dracula as
+the default. Rows drop to plain text under `NO_COLOR` or `TERM=dumb`, and use
+256-color codes unless `COLORTERM` is `truecolor` or `24bit`. See
+[Picker preview](palettes.md#picker-preview) for the details.
 
 The committed catalog renders every supported terminal and AI surface. It is
 generated from the vendored base16 collection at authoring time, so apply does

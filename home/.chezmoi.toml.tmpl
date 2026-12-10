@@ -480,55 +480,139 @@
 {{- end -}}
 
 {{- /* Global palette selection. Color values live in .chezmoidata/palettes.yaml;   */ -}}
-{{- /* the generated $paletteDefs list below carries stable ids and names because    */ -}}
-{{- /* chezmoi does not load .chezmoidata while rendering this config template. The   */ -}}
-{{- /* picker runs only when the `colorscheme` action was checked this init: a        */ -}}
-{{- /* searchable Gum list when available, numbered promptString otherwise.           */ -}}
-{{- /* Unchecked keeps the current palette.                                            */ -}}
+{{- /* the generated $paletteDefs list below carries each theme's id, name, and the   */ -}}
+{{- /* few colors a preview row needs, because chezmoi does not load .chezmoidata     */ -}}
+{{- /* while rendering this config template. The picker runs only when the            */ -}}
+{{- /* `colorscheme` action was checked this init: a searchable Gum list when          */ -}}
+{{- /* available, a numbered list plus promptString otherwise. Both draw the same      */ -}}
+{{- /* swatch row per theme. Unchecked keeps the current palette.                      */ -}}
 {{- /* current palette and echoes it. DOTFILES_PALETTE sets it for automation;        */ -}}
 {{- /* DOTFILES_NO_TUI keeps validation on the persisted value.                       */ -}}
 {{- /* GENERATED-PALETTES-BEGIN (scripts/build-palettes.py; do not edit by hand) */ -}}
+{{- /* Each color is (list "r;g;b" "xterm-256 index"): the picker draws a preview */ -}}
+{{- /* row from them without color math. accents run red to purple.               */ -}}
 {{- $paletteDefs := list
-    (dict "id" "dracula" "name" "Dracula")
-    (dict "id" "catppuccin-mocha" "name" "Catppuccin Mocha")
-    (dict "id" "catppuccin-macchiato" "name" "Catppuccin Macchiato")
-    (dict "id" "catppuccin-frappe" "name" "Catppuccin Frappe")
-    (dict "id" "gruvbox-dark" "name" "Gruvbox Dark")
-    (dict "id" "gruvbox-dark-hard" "name" "Gruvbox Dark Hard")
-    (dict "id" "gruvbox-material" "name" "Gruvbox Material")
-    (dict "id" "tokyo-night" "name" "Tokyo Night")
-    (dict "id" "nord" "name" "Nord")
-    (dict "id" "rose-pine" "name" "Rose Pine")
-    (dict "id" "rose-pine-moon" "name" "Rose Pine Moon")
-    (dict "id" "everforest" "name" "Everforest")
-    (dict "id" "kanagawa" "name" "Kanagawa")
-    (dict "id" "onedark" "name" "One Dark")
-    (dict "id" "solarized-dark" "name" "Solarized Dark")
+    (dict "id" "dracula" "name" "Dracula"
+      "bg" (list "40;42;54" "236") "fg" (list "248;248;242" "255")
+      "accents" (list (list "255;85;85" "203") (list "255;184;108" "215") (list "241;250;140" "228") (list "80;250;123" "84") (list "139;233;253" "117") (list "189;147;249" "141") (list "255;121;198" "212")))
+    (dict "id" "catppuccin-mocha" "name" "Catppuccin Mocha"
+      "bg" (list "30;30;46" "235") "fg" (list "205;214;244" "189")
+      "accents" (list (list "243;139;168" "211") (list "250;179;135" "216") (list "249;226;175" "223") (list "166;227;161" "151") (list "148;226;213" "116") (list "137;180;250" "111") (list "203;166;247" "183")))
+    (dict "id" "catppuccin-macchiato" "name" "Catppuccin Macchiato"
+      "bg" (list "36;39;58" "236") "fg" (list "202;211;245" "189")
+      "accents" (list (list "237;135;150" "210") (list "245;169;127" "216") (list "238;212;159" "223") (list "166;218;149" "150") (list "139;213;202" "116") (list "138;173;244" "111") (list "198;160;246" "183")))
+    (dict "id" "catppuccin-frappe" "name" "Catppuccin Frappe"
+      "bg" (list "48;52;70" "237") "fg" (list "198;208;245" "189")
+      "accents" (list (list "231;130;132" "174") (list "239;159;118" "216") (list "229;200;144" "186") (list "166;209;137" "150") (list "129;200;190" "115") (list "140;170;238" "111") (list "202;158;230" "182")))
+    (dict "id" "gruvbox-dark" "name" "Gruvbox Dark"
+      "bg" (list "40;40;40" "235") "fg" (list "213;196;161" "187")
+      "accents" (list (list "251;73;52" "203") (list "254;128;25" "208") (list "250;189;47" "214") (list "184;187;38" "142") (list "142;192;124" "108") (list "131;165;152" "108") (list "211;134;155" "174")))
+    (dict "id" "gruvbox-dark-hard" "name" "Gruvbox Dark Hard"
+      "bg" (list "29;32;33" "234") "fg" (list "213;196;161" "187")
+      "accents" (list (list "251;73;52" "203") (list "254;128;25" "208") (list "250;189;47" "214") (list "184;187;38" "142") (list "142;192;124" "108") (list "131;165;152" "108") (list "211;134;155" "174")))
+    (dict "id" "gruvbox-material" "name" "Gruvbox Material"
+      "bg" (list "41;40;40" "235") "fg" (list "221;199;161" "187")
+      "accents" (list (list "234;105;98" "167") (list "231;138;78" "173") (list "216;166;87" "179") (list "169;182;101" "143") (list "137;180;130" "108") (list "125;174;163" "109") (list "211;134;155" "174")))
+    (dict "id" "tokyo-night" "name" "Tokyo Night"
+      "bg" (list "36;40;59" "236") "fg" (list "169;177;214" "146")
+      "accents" (list (list "192;202;245" "153") (list "169;177;214" "146") (list "13;185;215" "38") (list "158;206;106" "149") (list "180;249;248" "159") (list "42;195;222" "38") (list "187;154;247" "141")))
+    (dict "id" "nord" "name" "Nord"
+      "bg" (list "46;52;64" "237") "fg" (list "229;233;240" "255")
+      "accents" (list (list "191;97;106" "131") (list "208;135;112" "173") (list "235;203;139" "186") (list "163;190;140" "144") (list "136;192;208" "110") (list "129;161;193" "109") (list "180;142;173" "139")))
+    (dict "id" "rose-pine" "name" "Rose Pine"
+      "bg" (list "25;23;36" "234") "fg" (list "224;222;244" "189")
+      "accents" (list (list "235;111;146" "168") (list "246;193;119" "216") (list "235;188;186" "181") (list "49;116;143" "66") (list "156;207;216" "152") (list "196;167;231" "182") (list "246;193;119" "216")))
+    (dict "id" "rose-pine-moon" "name" "Rose Pine Moon"
+      "bg" (list "35;33;54" "235") "fg" (list "224;222;244" "189")
+      "accents" (list (list "235;111;146" "168") (list "246;193;119" "216") (list "234;154;151" "174") (list "62;143;176" "67") (list "156;207;216" "152") (list "196;167;231" "182") (list "246;193;119" "216")))
+    (dict "id" "everforest" "name" "Everforest"
+      "bg" (list "45;53;59" "236") "fg" (list "211;198;170" "187")
+      "accents" (list (list "230;126;128" "174") (list "230;152;117" "174") (list "219;188;127" "180") (list "167;192;128" "144") (list "131;192;146" "108") (list "127;187;179" "109") (list "214;153;182" "175")))
+    (dict "id" "kanagawa" "name" "Kanagawa"
+      "bg" (list "31;31;40" "235") "fg" (list "220;215;186" "187")
+      "accents" (list (list "195;64;67" "131") (list "255;160;102" "215") (list "192;163;110" "143") (list "118;148;106" "101") (list "106;149;137" "66") (list "126;156;216" "110") (list "149;127;184" "103")))
+    (dict "id" "onedark" "name" "One Dark"
+      "bg" (list "40;44;52" "236") "fg" (list "171;178;191" "249")
+      "accents" (list (list "224;108;117" "168") (list "209;154;102" "173") (list "229;192;123" "180") (list "152;195;121" "108") (list "86;182;194" "73") (list "97;175;239" "75") (list "198;120;221" "176")))
+    (dict "id" "solarized-dark" "name" "Solarized Dark"
+      "bg" (list "0;43;54" "234") "fg" (list "147;161;161" "247")
+      "accents" (list (list "220;50;47" "166") (list "203;75;22" "166") (list "181;137;0" "136") (list "133;153;0" "100") (list "42;161;152" "36") (list "38;139;210" "32") (list "108;113;196" "62")))
+    (dict "id" "tokyo-night-moon" "name" "Tokyo Night Moon"
+      "bg" (list "34;36;54" "235") "fg" (list "130;139;184" "103")
+      "accents" (list (list "255;117;127" "210") (list "255;199;119" "222") (list "255;223;119" "222") (list "195;232;141" "150") (list "134;225;252" "117") (list "130;170;255" "111") (list "252;167;234" "218")))
+    (dict "id" "kanagawa-dragon" "name" "Kanagawa Dragon"
+      "bg" (list "24;22;22" "233") "fg" (list "197;201;197" "251")
+      "accents" (list (list "196;116;110" "173") (list "182;146;123" "138") (list "196;178;138" "180") (list "138;154;123" "245") (list "142;164;162" "247") (list "139;164;176" "109") (list "162;146;163" "247")))
+    (dict "id" "ayu-mirage" "name" "Ayu Mirage"
+      "bg" (list "31;36;48" "235") "fg" (list "204;202;194" "251")
+      "accents" (list (list "242;135;121" "210") (list "255;173;102" "215") (list "255;209;115" "221") (list "213;255;128" "192") (list "149;230;203" "116") (list "115;208;255" "81") (list "212;191;255" "183")))
+    (dict "id" "github-dark" "name" "GitHub Dark"
+      "bg" (list "13;17;23" "233") "fg" (list "201;209;217" "252")
+      "accents" (list (list "255;166;87" "215") (list "121;192;255" "111") (list "187;128;9" "136") (list "165;214;255" "153") (list "126;231;135" "114") (list "210;168;255" "183") (list "255;123;114" "209")))
+    (dict "id" "monokai" "name" "Monokai"
+      "bg" (list "39;40;34" "235") "fg" (list "248;248;242" "255")
+      "accents" (list (list "249;38;114" "197") (list "253;151;31" "208") (list "244;191;117" "216") (list "166;226;46" "148") (list "161;239;228" "158") (list "102;217;239" "81") (list "174;129;255" "141")))
+    (dict "id" "material-palenight" "name" "Material Palenight"
+      "bg" (list "41;45;62" "236") "fg" (list "149;157;203" "110")
+      "accents" (list (list "240;113;120" "204") (list "247;140;108" "209") (list "255;203;107" "221") (list "195;232;141" "150") (list "137;221;255" "117") (list "130;170;255" "111") (list "199;146;234" "176")))
 -}}
 {{- /* GENERATED-PALETTES-END */ -}}
 {{- $paletteIDs := list -}}
 {{- range $paletteDefs }}{{- $paletteIDs = append $paletteIDs .id -}}{{- end -}}
 {{- $palette := dig "palette" "dracula" $root -}}
 {{- if not (has $palette $paletteIDs) }}{{- $palette = "dracula" -}}{{- end -}}
+{{- $paletteName := $palette -}}
+{{- range $paletteDefs }}{{- if eq .id $palette }}{{- $paletteName = .name -}}{{- end }}{{- end -}}
 {{- $wantPick := get $resolved "colorscheme" -}}
 {{- $paletteInput := "" -}}
 {{- if $wantPick -}}
 {{-   $paletteInput = trim (env "DOTFILES_PALETTE") -}}
 {{-   if and (eq $paletteInput "") (not (env "DOTFILES_NO_TUI")) -}}
-{{-     if and (lookPath "gum") (stdinIsATTY) -}}
-{{-       $paletteOptOf := dict -}}
-{{-       range $paletteDefs }}{{- $paletteOptOf = set $paletteOptOf .id (printf "%s (%s)" .name .id) -}}{{- end -}}
+{{- /* One preview row per theme, shared by both pickers: the name in the theme's own      */ -}}
+{{- /* foreground on its own background, padded to a column, then its accent colors as      */ -}}
+{{- /* two full blocks each. Truecolor when COLORTERM says so, xterm-256 indexes otherwise,  */ -}}
+{{- /* and no escapes at all under NO_COLOR or TERM=dumb. Escapes stay out of promptString   */ -}}
+{{- /* text (x/term mis-measures them), so the typed list is printed to the terminal first.  */ -}}
+{{- /* Gum 2.x caps itself to 256 colors when TERM is screen* or tmux* and quantizes truecolor */ -}}
+{{- /* badly (Dracula's gray background lands on navy), so its rows take the precomputed        */ -}}
+{{- /* indexes there.                                                                           */ -}}
+{{-     $paletteGum := and (lookPath "gum") (stdinIsATTY) -}}
+{{-     $paletteCapped := and $paletteGum (or (hasPrefix "screen" (env "TERM")) (hasPrefix "tmux" (env "TERM"))) -}}
+{{-     $palettePlain := or (ne (env "NO_COLOR") "") (eq (env "TERM") "dumb") -}}
+{{-     $paletteTrue := and (has (lower (env "COLORTERM")) (list "truecolor" "24bit")) (not $paletteCapped) -}}
+{{-     $palettePrefix := ternary "2;" "5;" $paletteTrue -}}
+{{-     $paletteSlot := ternary 0 1 $paletteTrue -}}
+{{-     $paletteWidth := 0 -}}
+{{-     range $paletteDefs }}{{- $paletteWidth = max $paletteWidth (len .name) }}{{- end -}}
+{{-     $paletteRowOf := dict -}}
+{{-     range $paletteDefs -}}
+{{-       $row := .name -}}
+{{-       if not $palettePlain -}}
+{{-         $row = printf "\033[38;%s%s;48;%s%sm %s " $palettePrefix (index .fg $paletteSlot) $palettePrefix (index .bg $paletteSlot) (printf "%-*s" (int $paletteWidth) .name) -}}
+{{-         range .accents }}{{- $row = printf "%s\033[38;%s%sm\u2588\u2588" $row $palettePrefix (index . $paletteSlot) -}}{{- end -}}
+{{-         $row = printf "%s \033[0m" $row -}}
+{{-       end -}}
+{{-       $paletteRowOf = set $paletteRowOf .id $row -}}
+{{-     end -}}
+{{-     if $paletteGum -}}
+{{- /* Gum filters on the plain text but returns the choice with its color stripped (Gum 0.14  */ -}}
+{{- /* may return the raw row), so every row ends in the plain "(id)", which maps a choice back. */ -}}
 {{- /* Gum 0.14 (Debian Trixie) lacks filter --selected; list the current theme first so Enter keeps it. */ -}}
-{{-       $paletteOpts := list (squote (get $paletteOptOf $palette)) -}}
-{{-       range $paletteDefs }}{{- if ne .id $palette }}{{- $paletteOpts = append $paletteOpts (squote (get $paletteOptOf .id)) -}}{{- end }}{{- end -}}
+{{-       $paletteOpts := list (squote (printf "%s (%s)" (get $paletteRowOf $palette) $palette)) -}}
+{{-       range $paletteDefs }}{{- if ne .id $palette }}{{- $paletteOpts = append $paletteOpts (squote (printf "%s (%s)" (get $paletteRowOf .id) .id)) -}}{{- end }}{{- end -}}
 {{-       $pcmd := printf "test -e /dev/tty && gum filter --header %s --placeholder %s %s </dev/tty 2>/dev/tty || true" (squote "Pick a color theme") (squote "Type to filter themes...") (join " " $paletteOpts) -}}
 {{-       $paletteChoice := trim (output "sh" "-c" $pcmd) -}}
-{{-       range $paletteDefs }}{{- if eq $paletteChoice (get $paletteOptOf .id) }}{{- $paletteInput = .id -}}{{- end }}{{- end -}}
+{{-       range $paletteDefs }}{{- if hasSuffix (printf "(%s)" .id) $paletteChoice }}{{- $paletteInput = .id -}}{{- end }}{{- end -}}
 {{-     else -}}
 {{-       $paletteLines := list "Color themes:" -}}
-{{-       range $idx, $definition := $paletteDefs }}{{- $paletteLines = append $paletteLines (printf "  %d) %s" (add1 $idx) $definition.name) -}}{{- end -}}
-{{-       $palettePrompt := printf "%s\n\nEnter a number; press Enter to keep %s" (join "\n" $paletteLines) $palette -}}
-{{-       $paletteInput = trim (promptString $palettePrompt "") -}}
+{{-       range $idx, $definition := $paletteDefs -}}
+{{-         $paletteRow := get $paletteRowOf $definition.id -}}
+{{-         if not $palettePlain }}{{- $paletteRow = printf "%s (%s)" $paletteRow $definition.id -}}{{- end -}}
+{{-         $paletteLines = append $paletteLines (printf "%3d) %s" (add1 $idx) $paletteRow) -}}
+{{-       end -}}
+{{-       $paletteLines = append $paletteLines "" -}}
+{{-       $_ := output "sh" "-c" `{ printf '%s\n' "$1" >/dev/tty; } 2>/dev/null || true` "sh" (join "\n" $paletteLines) -}}
+{{-       $paletteInput = trim (promptString (printf "Enter a number; press Enter to keep %s" $paletteName) "") -}}
 {{-     end -}}
 {{-   end -}}
 {{-   if ne $paletteInput "" -}}
@@ -545,9 +629,7 @@
 {{-     $palette = $paletteInput -}}
 {{-   end -}}
 {{- else if and (not (env "DOTFILES_NO_TUI")) (stdinIsATTY) -}}
-{{-   $keepName := $palette -}}
-{{-   range $paletteDefs }}{{- if eq .id $palette }}{{- $keepName = .name -}}{{- end -}}{{- end -}}
-{{-   $msg := printf "keeping %s color scheme" $keepName -}}
+{{-   $msg := printf "keeping %s color scheme" $paletteName -}}
 {{-   $_ := output "sh" "-c" (printf "printf '%%s\\n' %s >/dev/tty 2>/dev/null || true" (squote $msg)) -}}
 {{- end -}}
 {{- $zshTheme := dig "zshTheme" "gud" $root -}}
