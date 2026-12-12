@@ -1,0 +1,42 @@
+{{- $p := get .palettes (dig "palette" "dracula" .) -}}
+{{- if not $p }}{{ fail "Unknown dotfiles palette" }}{{ end -}}
+{{- $c := $p.colors -}}
+{
+  "metadata": {
+    "id": "dotfiles",
+    "name": {{ printf "Dotfiles · %s" $p.name | toJson }},
+    "variant": {{ $p.variant | quote }}
+  },
+  "colors": {
+    "primary": { "base": {{ $c.purple | quote }} },
+    "surface": {
+      "background": {{ $c.background | quote }},
+      "foreground": {{ $c.foreground | quote }},
+      "muted": {{ $c.surface | quote }},
+      "mutedForeground": {{ $p.base16.base04 | quote }},
+      "elevated": {{ $c.surface | quote }}
+    },
+    "interactive": {
+      "border": {{ $c.selection | quote }},
+      "selection": {{ $c.selection | quote }}
+    },
+    "status": {
+      "error": {{ $c.red | quote }},
+      "warning": {{ $c.orange | quote }},
+      "success": {{ $c.green | quote }},
+      "info": {{ $c.blue | quote }}
+    },
+    "syntax": {
+      "base": {
+        "comment": {{ $c.comment | quote }},
+        "keyword": {{ $c.purple | quote }},
+        "string": {{ $c.yellow | quote }},
+        "number": {{ $c.blue | quote }},
+        "function": {{ $c.green | quote }},
+        "variable": {{ $c.foreground | quote }},
+        "type": {{ $c.cyan | quote }},
+        "operator": {{ $c.purple | quote }}
+      }
+    }
+  }
+}

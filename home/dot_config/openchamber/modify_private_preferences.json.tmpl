@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Update OpenChamber's existing profile. Let the app migrate older installs."""
+import json
+import sys
+import time
+
+{{ template "openchamber-selection" . }}
+
+def main():
+    raw = sys.stdin.read()
+    if not raw.strip():
+        sys.stdout.write(raw)
+        return
+
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("fields"), dict):
+            raise ValueError("unknown profile format")
+        now = int(time.time() * 1000)
+        changed = False
+        for key, value in THEME.items():
+            entry = data["fields"].setdefault(key, {})
+            surfaces = entry.get("surfaces", {})
+            if not isinstance(surfaces, dict):
+                raise ValueError("unknown surface format")
+            targets = [entry] + [surfaces[s] for s in ("web", "desktop") if s in surfaces]
+            for target in targets:
+                if target.get("value") != value:
+                    target.update(value=value, updatedAt=now)
+                    changed = True
+    except (ValueError, AttributeError):
+        print("leaving unrecognized preferences.json unchanged", file=sys.stderr)
+        sys.stdout.write(raw)
+        return
+    sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) if changed else raw)
+
+
+main()

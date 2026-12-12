@@ -1,0 +1,6 @@
+THEME = {
+    "themeId": "dotfiles",
+    "themeVariant": "dark",
+    "darkThemeId": "dotfiles",
+    "useSystemTheme": False,
+}
