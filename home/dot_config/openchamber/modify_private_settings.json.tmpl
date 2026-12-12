@@ -12,8 +12,10 @@
 #           `opencode2 serve` against the same session store:
 #             opencodeBinary            the managed opencode2 wrapper
 #             useGlobalOpenCodeService  OpenChamber 2.8.0+ shared-service mode
+#           and the dotfiles theme selection. OpenChamber seeds its separate
+#           preferences file from these settings on first launch.
 #   KEPT  - everything else, in its original order: desktop hosts, client
-#           tokens, passwords, window state, projects, themes, and keys this
+#           tokens, passwords, window state, projects, fonts, and keys this
 #           script has never heard of.
 #
 # Output matches OpenChamber's own JSON.stringify(settings, null, 2) layout (two
@@ -23,9 +25,11 @@
 import json
 import sys
 
+{{ template "openchamber-selection" . }}
 OWNED = {
     "opencodeBinary": {{ printf "%s/.local/bin/opencode2" .chezmoi.homeDir | toJson }},
     "useGlobalOpenCodeService": True,
+    **THEME,
 }
 
 

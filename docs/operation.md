@@ -1054,7 +1054,7 @@ of the singular V1 `plugin` key is unchanged.
 
 ### OpenChamber settings
 
-With `ai > openchamber` selected, chezmoi merges two keys into
+With `ai > openchamber` selected, chezmoi merges the following keys into
 `~/.config/openchamber/settings.json` through
 `modify_private_settings.json.tmpl`. The OpenChamber desktop app and
 `openchamber-local` both read and rewrite this file, so the merge leaves the rest
@@ -1065,7 +1065,17 @@ keeps client tokens and an optional UI password in it.
 | Class | Keys | On every apply |
 | --- | --- | --- |
 | Enforced | `opencodeBinary` (the managed `~/.local/bin/opencode2`), `useGlobalOpenCodeService` (`true`) | Reset to the managed value |
+| Appearance | `themeId`, `darkThemeId`, `themeVariant`, `useSystemTheme` | Select the dark `dotfiles` theme |
 | Kept | Everything else, including desktop hosts, tokens, window state, projects, and keys newer releases add | Untouched, in order |
+
+The [shared palette](palettes.md#openchamber-theme) supplies the colors in
+`themes/dotfiles.json`. All current palettes are dark. Applying selects that
+theme even on a system using light mode. Your light theme and fonts stay saved.
+
+OpenChamber seeds `preferences.json` from `settings.json` on first launch.
+If a version 1 profile already exists, chezmoi merges the same selection into
+its fields and any existing web and desktop overrides. It leaves other clients'
+overrides alone. Missing profiles stay absent until OpenChamber creates them.
 
 `useGlobalOpenCodeService` is OpenChamber 2.8.0's shared-service mode. With it
 on, OpenChamber attaches to the OC2 background service the TUI uses instead of
@@ -1073,8 +1083,8 @@ starting its own server. Turning it off in OpenChamber's OpenCode Server setting
 lasts until the next apply. Deselecting the `openchamber` component stops the
 merge; the last values stay in the file until you change them in OpenChamber. A
 file that is not a JSON object, such as one caught mid-write, is left unchanged
-with a warning. Everything else under `~/.config/openchamber` is ignored by
-chezmoi.
+with a warning. Chezmoi ignores the remaining files under `~/.config/openchamber`,
+including other custom themes.
 
 ### Ordering
 

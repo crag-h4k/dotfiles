@@ -52,12 +52,15 @@ AGENTS.md
 .tmux/conf.d/override.conf
 .tmux/plugins
 .local/share/opencode2
-# The web runtime and OpenChamber's own devices, sessions and credentials stay
-# local. With openchamber selected, settings.json alone is merge-managed.
+# Keep devices, sessions, credentials and other custom themes local.
 .local/share/openchamber-web
 {{ if dig "components" "ai" "openchamber" false . -}}
 .config/openchamber/*
 !.config/openchamber/settings.json
+!.config/openchamber/preferences.json
+!.config/openchamber/themes
+.config/openchamber/themes/*
+!.config/openchamber/themes/dotfiles.json
 {{ else -}}
 .config/openchamber
 {{ end -}}

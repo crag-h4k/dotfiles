@@ -41,8 +41,8 @@ Agent skills are separate immutable file externals with exact commit URLs and
 per-file SHA-256 checksums. They never use the floating plugin refresh path.
 
 Shared palette data lives in `home/.chezmoidata/palettes.yaml`. Templates render
-one selection into Ghostty, iTerm2, tmux, notifications, Claude, Codex, and
-Neovim. Consumers do not keep their own slightly different copies.
+one selection into Ghostty, iTerm2, tmux, notifications, Claude, Codex, OpenCode,
+OpenChamber, and Neovim. Consumers do not keep their own slightly different copies.
 
 Package planning starts in `scripts/package-plan.sh`. It refreshes the active
 package manager before init displays the deduplicated plan, and

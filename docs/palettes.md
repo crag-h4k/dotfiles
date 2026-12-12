@@ -2,8 +2,8 @@
 # Palette catalog
 
 One palette selection drives Ghostty, iTerm2, tmux, notifications, Claude,
-Codex, OpenCode, and Neovim. The point is to change the colors once and avoid
-eight nearly-matching copies.
+Codex, OpenCode, OpenChamber, and Neovim. The point is to change the colors once
+and avoid nearly matching copies.
 
 ## Table of Contents
 
@@ -12,6 +12,7 @@ eight nearly-matching copies.
 - [When to run the generator](#when-to-run-the-generator)
 - [base16 to semantic mapping](#base16-to-semantic-mapping)
 - [OpenCode V2 theme](#opencode-v2-theme)
+- [OpenChamber theme](#openchamber-theme)
 - [Picker preview](#picker-preview)
 - [Add a scheme](#add-a-scheme)
 - [Command line](#command-line)
@@ -139,6 +140,18 @@ skips unless `OPENCODE_THEME_MODULE` names an installed copy:
 OPENCODE_THEME_MODULE=/path/to/node_modules/@opencode/theme \
   node --test tests/test_opencode_theme.mjs
 ```
+
+## OpenChamber theme
+
+With `ai > openchamber` selected, `home/dot_config/openchamber/themes/dotfiles.json.tmpl`
+renders the selected palette into `~/.config/openchamber/themes/dotfiles.json`.
+OpenChamber reads its own theme format. Its bundled themes can have the same
+names as the catalog entries and still use different colors.
+
+Changing `data.palette` and applying again updates the same `dotfiles` theme.
+OpenChamber watches the directory and reloads the colors in open windows.
+See [OpenChamber settings](operation.md#openchamber-settings) for how the
+browser and desktop select it.
 
 ## Picker preview
 

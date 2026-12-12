@@ -390,7 +390,7 @@ repos:
         entry: uv run --with pytest pytest tests/test_merge_openchamber_settings.py -v
         language: system
         pass_filenames: false
-        files: ^(home/(dot_config/openchamber/modify_private_settings\.json\.tmpl|\.chezmoiignore)|tests/test_merge_openchamber_settings\.py)$
+        files: ^(home/(dot_config/openchamber/.*|\.chezmoitemplates/openchamber-selection|\.chezmoidata/palettes\.yaml|\.chezmoiignore)|tests/test_merge_openchamber_settings\.py)$
 
       - id: pytest-statusline-tokens
         name: pytest statusline (statusline-tokens.py)

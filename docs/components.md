@@ -253,8 +253,8 @@ on macOS or Debian. Run `openchamber-local` and open <http://127.0.0.1:3000>
 on the same machine. For a different web port use `openchamber-local --port 3100`.
 No Docker, VPN, relay, or home server is needed.
 
-Chezmoi also turns on OpenChamber's shared-service mode in
-`~/.config/openchamber/settings.json`; see
+Chezmoi selects the [shared palette](palettes.md#openchamber-theme) and turns
+on OpenChamber's shared-service mode in `~/.config/openchamber/settings.json`; see
 [OpenChamber settings](operation.md#openchamber-settings). OpenChamber 2.8.0 and
 newer then looks up the OC2 background service the TUI uses instead of starting
 its own `opencode2 serve`. That covers the browser UI and the OpenChamber desktop
