@@ -1,6 +1,6 @@
 // ~/.config/opencode/v2-plugins/attention-tabs/controller.mjs
-// The attention-tabs core: ranks tabs, plans sorting, toasts, jumps, the shared
-// active set, session ownership, alerts, and the optional tmux and terminal
+// The attention-tabs core: ranks tabs, moves tabs on activity, toasts, jumps,
+// the shared active set, session ownership, alerts, and the optional tmux and terminal
 // sinks. It has no JSX and no Solid, so the plugin harness test drives it with a
 // fake context. tui.tsx supplies the reactivity: it calls signature() inside a
 // memo and changed() from an effect.
@@ -9,12 +9,13 @@ import { hostname } from "node:os"
 import { ALERT_EVENTS, createAlerts } from "./alerts.mjs"
 import {
   KIND_LABEL,
+  activityMoves,
   familyState,
-  livePins,
+  listKey,
+  moverOf,
   nextUrgent,
   ownerFor,
   ownerOf,
-  planMoves,
   sinkState,
   topOther,
 } from "./rank.mjs"
@@ -104,13 +105,15 @@ export function createController(ctx, rawOptions, deps = {}) {
   const pruneMs = options.activeTtlMs * 4
   const unsubscribe = []
   const synced = new Set()
+  // Tabs waiting to move to the right end, with the server time of their latest activity.
+  const pending = new Map()
   let sortTimer
   let heartbeat
   let settleTimer
   const settleUntil = now() + SINK_SETTLE_MS
   let paused = false
   let disposed = false
-  let published = { tab: undefined, at: 0 }
+  let published = { tab: undefined, list: undefined, at: 0 }
   let alerts
 
   const debug = (event, detail = {}) => {
@@ -162,22 +165,27 @@ export function createController(ctx, rawOptions, deps = {}) {
     ])
   }
 
-  function pinnedTabs(activeID) {
-    const pins = livePins(shared?.state, { now: now(), ttlMs: options.activeTtlMs, self: instanceId })
-    if (activeID) pins.add(activeID)
-    return pins
+  function currentList() {
+    return listKey(ctx.ui.tabs.list().map((tab) => tab.sessionID))
+  }
+
+  // Without shared storage there is nobody to agree with, so this TUI moves its own tabs.
+  function isMover() {
+    if (!shared) return true
+    return moverOf(shared.state, { now: now(), ttlMs: options.activeTtlMs, self: instanceId, list: currentList() }) === instanceId
   }
 
   function publishActive(activeID, force = false) {
     if (!shared) return
     const at = now()
-    if (!force && activeID === published.tab && at - published.at < heartbeatMs) return
-    published = { tab: activeID, at }
+    const list = currentList()
+    if (!force && activeID === published.tab && list === published.list && at - published.at < heartbeatMs) return
+    published = { tab: activeID, list, at }
     void shared
       .update((draft) => {
         if (!draft.tuis || typeof draft.tuis !== "object") draft.tuis = {}
         if (!draft.owners || typeof draft.owners !== "object") draft.owners = {}
-        draft.tuis[instanceId] = { tab: activeID ?? null, at, owner: ownerId }
+        draft.tuis[instanceId] = { tab: activeID ?? null, list, at, owner: ownerId }
         // The heartbeat refreshes this too, so the latest viewer keeps the record.
         if (activeID) draft.owners[activeID] = { tui: ownerId, at }
         for (const [id, entry] of Object.entries(draft.tuis)) {
@@ -278,7 +286,11 @@ export function createController(ctx, rawOptions, deps = {}) {
 
   function runSort() {
     sortTimer = undefined
-    if (disposed || !options.sort || paused) return
+    if (disposed || !options.sort) return
+    if (paused) {
+      pending.clear()
+      return
+    }
     if (leaderPending()) {
       sortTimer = timers.setTimeout(runSort, options.debounceMs)
       return
@@ -286,15 +298,33 @@ export function createController(ctx, rawOptions, deps = {}) {
     sortNow()
   }
 
+  // Activity on a tab: a turn started or ended, or it or a subagent is waiting on
+  // a permission or a question. Viewing a tab is not activity. The event's server
+  // time orders a batch, so every TUI would order it the same way.
+  function promote(sessionID, event) {
+    if (!options.sort || paused || disposed || !sessionID) return
+    const id = ctx.data.session.root(sessionID) ?? sessionID
+    if (!untrack(() => ctx.ui.tabs.list()).some((tab) => tab.sessionID === id)) return
+    const at = Number.isFinite(event?.created) ? event.created : now()
+    pending.set(id, Math.max(pending.get(id) ?? 0, at))
+    scheduleSort()
+  }
+
   function sortNow() {
+    const batch = [...pending]
+    pending.clear()
+    if (batch.length === 0) return []
     const executed = []
     untrack(() => {
-      const { entries, activeID } = snapshot()
-      const pinned = pinnedTabs(activeID)
-      const plan = planMoves(entries, pinned)
-      if (options.debugLog && plan.length > 0) debug("sort", { order: brief(entries), active: activeID ?? null, pinned: [...pinned], plan })
+      if (!isMover()) {
+        debug("sort-skipped", { batch: batch.map(([id]) => id.slice(-6)) })
+        return
+      }
+      const order = ctx.ui.tabs.list().map((tab) => tab.sessionID)
+      const plan = activityMoves(order, batch)
+      if (options.debugLog && plan.length > 0) debug("sort", { order: order.map((id) => id.slice(-6)), plan })
       for (const move of plan) {
-        if (pinned.has(move.id) || ctx.ui.tabs.move(move.id, move.index) === false) break
+        if (ctx.ui.tabs.move(move.id, move.index) === false) break
         executed.push(move)
       }
     })
@@ -312,13 +342,12 @@ export function createController(ctx, rawOptions, deps = {}) {
       applySink(snap)
       syncNewTabs(snap.entries)
     })
-    scheduleSort()
   }
 
   function bannerTarget(sessionID) {
     if (!options.banner) return undefined
     const { entries } = snapshot()
-    // Completion still affects tab order and tint, but should not leave a banner behind.
+    // Completion still ranks for jump and tint, but should not leave a banner behind.
     const top = topOther(entries.filter((entry) => entry.kind !== "completion"), ctx.data.session.root(sessionID))
     if (!top) return undefined
     const keys = ctx.keymap?.shortcuts?.(JUMP) ?? []
@@ -342,12 +371,12 @@ export function createController(ctx, rawOptions, deps = {}) {
 
   function togglePause() {
     if (!options.sort) {
-      ctx.ui.toast.show({ message: "Attention sorting is off. Set the sort option to true to use it.", variant: "info" })
+      ctx.ui.toast.show({ message: "Tab sorting is off. Set the sort option to true to use it.", variant: "info" })
       return
     }
     paused = !paused
-    ctx.ui.toast.show({ message: paused ? "Attention sorting paused" : "Attention sorting resumed", variant: "info" })
-    if (!paused) scheduleSort()
+    if (paused) pending.clear()
+    ctx.ui.toast.show({ message: paused ? "Tab sorting paused" : "Tab sorting resumed", variant: "info" })
   }
 
   function commands() {
@@ -365,7 +394,7 @@ export function createController(ctx, rawOptions, deps = {}) {
       },
       {
         id: PAUSE,
-        title: "Pause or resume attention tab sorting",
+        title: "Pause or resume tab sorting",
         group: "Tabs",
         palette: true,
         slash: { name: "attention-sort" },
@@ -383,17 +412,30 @@ export function createController(ctx, rawOptions, deps = {}) {
     on("permission.asked", (event) => {
       const { sessionID, action } = event.data
       refresh(sessionID)
+      promote(sessionID, event)
       notify(sessionID, "permission", `${KIND_LABEL.permission}${action ? `: ${action}` : ""}`)
     })
     on("permission.replied", (event) => refresh(event.data.sessionID))
     on("form.created", (event) => {
       const { sessionID, title } = event.data.form
       refresh(sessionID)
+      promote(sessionID, event)
       notify(sessionID, "question", `${KIND_LABEL.question}${title ? `: ${clip(title, 80)}` : ""}`)
     })
     on("form.replied", (event) => refresh(event.data.sessionID))
     on("form.cancelled", (event) => refresh(event.data.sessionID))
-    on("session.execution.succeeded", () => changed())
+    // One start and one end per busy period. Only a root session has a tab, so a
+    // subagent's own turns never move one. A shutdown or idle eviction is not activity.
+    const isRoot = (sessionID) => ctx.data.session.root(sessionID) === sessionID
+    on("session.execution.started", (event) => { if (isRoot(event.data.sessionID)) promote(event.data.sessionID, event) })
+    on("session.execution.succeeded", (event) => {
+      if (isRoot(event.data.sessionID)) promote(event.data.sessionID, event)
+      changed()
+    })
+    on("session.execution.failed", (event) => { if (isRoot(event.data.sessionID)) promote(event.data.sessionID, event) })
+    on("session.execution.interrupted", (event) => {
+      if (event.data.reason === "user" && isRoot(event.data.sessionID)) promote(event.data.sessionID, event)
+    })
     on("session.viewed", () => changed())
     // Alerts get their own listeners; the event's type is passed along because
     // the handler is shared.
@@ -407,8 +449,8 @@ export function createController(ctx, rawOptions, deps = {}) {
       onError: (error) => debug("alert-failed", { error: String(error) }),
     })
     for (const type of [...ALERT_EVENTS, "permission.replied"]) on(type, (event) => alerts.handle({ ...event, type }))
-    // The heartbeat keeps this TUI's active-tab entry alive, and re-plans so a
-    // tab pinned by an entry that has since expired can finally move.
+    // The heartbeat keeps this TUI's active-tab entry alive, so ownership and the
+    // mover election stay current.
     heartbeat = timers.setInterval(() => {
       if (disposed) return
       const activeID = untrack(() => ctx.ui.tabs.list().find((tab) => tab.active)?.sessionID)
@@ -417,9 +459,8 @@ export function createController(ctx, rawOptions, deps = {}) {
         const raw = untrack(() => ctx.ui.tabs.list().map((tab) =>
           `${tab.sessionID.slice(-6)}:${tab.busy ? "busy" : ""}${tab.attention ? "+attn" : ""}${tab.unread ? `+${tab.unread}` : ""}`))
         const entries = Object.entries(shared?.state?.tuis ?? {}).map(([id, entry]) => `${id}=${entry?.tab ? String(entry.tab).slice(-6) : "none"}@${entry?.at}`)
-        debug("tick", { active: activeID ?? null, pins: [...pinnedTabs(activeID)], tabs: raw, shared: entries })
+        debug("tick", { active: activeID ?? null, mover: untrack(isMover), tabs: raw, shared: entries })
       }
-      scheduleSort()
     }, heartbeatMs)
     debug("start", { options: { ...options }, sink: sinkAvailable() })
   }
@@ -437,6 +478,7 @@ export function createController(ctx, rawOptions, deps = {}) {
     if (heartbeat !== undefined) timers.clearInterval(heartbeat)
     if (settleTimer !== undefined) timers.clearTimeout(settleTimer)
     sortTimer = heartbeat = settleTimer = undefined
+    pending.clear()
     // Nothing keeps watching the pane after this, so drop whatever tint this TUI
     // left on it rather than leave it for the next keypress.
     for (const target of sinks) target.release?.()

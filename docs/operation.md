@@ -706,8 +706,8 @@ The attention-tabs entry is a local path in the object form,
 `{"package": "./v2-plugins/attention-tabs", "options": {...}}`, and the merge
 matches it by that path. Only two options are seeded: `sort` (`false`) and
 `jumpKey` (`<leader>z`). The rest keep the plugin's own defaults, so a later
-default reaches every host instead of being frozen by an earlier apply. To turn
-tab sorting on, set `"sort": true` in that entry; later applies keep it. To turn
+default reaches every host instead of being frozen by an earlier apply. To order
+tabs by activity, set `"sort": true` in that entry; later applies keep it. To turn
 the plugin off, append `-dotfiles.attention-tabs` to `plugins`. The
 [attention tabs section](components.md#opencode-attention-tabs) lists every
 option.

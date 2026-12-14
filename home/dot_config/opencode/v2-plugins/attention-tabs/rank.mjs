@@ -1,8 +1,8 @@
 // ~/.config/opencode/v2-plugins/attention-tabs/rank.mjs
-// Pure ranking and move planning for attention-tabs. No host imports, so every
-// TUI that reads the same shared state computes the same target order.
+// Pure ranking, activity moves, and TUI election for attention-tabs. No host
+// imports, so every TUI that reads the same shared state reaches the same answer.
 
-// Furthest right is most urgent. Busy and idle are rank 0 and never move a tab.
+// Urgency orders the jump, the banner, and the tint. It never moves a tab.
 export const RANK = Object.freeze({ permission: 4, error: 4, question: 3, completion: 2, none: 0 })
 
 export const KIND_LABEL = Object.freeze({
@@ -44,68 +44,41 @@ export function familyState({ members = [], unread, updated } = {}) {
   return { kind: "none", rank: RANK.none, since: 0 }
 }
 
-function sorted(entries) {
-  return entries
-    .map((entry, index) => ({ entry, index }))
-    .sort((a, b) =>
-      a.entry.rank - b.entry.rank ||
-      // The longest-waiting tab is furthest right, so the newest wait sorts first.
-      (a.entry.rank > 0 ? (Number(b.entry.since) || 0) - (Number(a.entry.since) || 0) : 0) ||
-      a.index - b.index,
-    )
-    .map(({ entry }) => entry)
-}
-
-/** Ids of the movable tabs in target order. Rank 0 keeps the order it already has. */
-export function targetOrder(entries, pinned = new Set()) {
-  return sorted(entries.filter((entry) => !pinned.has(entry.sessionID))).map((entry) => entry.sessionID)
-}
-
-// Indices of one longest strictly increasing subsequence.
-function longestIncreasing(values) {
-  const length = new Array(values.length).fill(1)
-  const previous = new Array(values.length).fill(-1)
-  let best = -1
-  for (let i = 0; i < values.length; i += 1) {
-    for (let j = 0; j < i; j += 1) {
-      if (values[j] < values[i] && length[j] + 1 > length[i]) {
-        length[i] = length[j] + 1
-        previous[i] = j
-      }
-    }
-    if (best < 0 || length[i] > length[best]) best = i
-  }
-  const kept = new Set()
-  for (let i = best; i >= 0; i = previous[i]) kept.add(i)
-  return kept
-}
-
 /**
- * The fewest moves that bring the movable tabs into target order. Pinned tabs
- * are never moved and never ranked. Each index is valid when the moves are
- * applied in order with remove-then-insert semantics, so the plan is correct
- * even though every move shifts the tabs after it.
+ * The moves that take each tab in a batch of activity to the right end, oldest
+ * activity first, so the newest ends furthest right. batch holds [sessionID, at]
+ * pairs; closed tabs are ignored. Batch tabs that already end the bar in that
+ * order stay put, so replaying a batch on its own result moves nothing. Indexes
+ * use the host's remove-then-insert semantics.
  */
-export function planMoves(entries, pinned = new Set()) {
-  const movable = entries.filter((entry) => !pinned.has(entry.sessionID))
-  if (movable.length < 2) return []
-  const target = targetOrder(entries, pinned)
-  const position = new Map(target.map((id, index) => [id, index]))
-  const kept = longestIncreasing(movable.map((entry) => position.get(entry.sessionID)))
-  const stays = new Set(movable.filter((_, index) => kept.has(index)).map((entry) => entry.sessionID))
-  const bar = entries.map((entry) => entry.sessionID)
-  const plan = []
-  target.forEach((id, k) => {
-    if (stays.has(id)) return
+export function activityMoves(order, batch) {
+  const open = new Set(order)
+  const tail = [...batch]
+    .filter(([id]) => open.has(id))
+    .sort((a, b) => (Number(a[1]) || 0) - (Number(b[1]) || 0) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([id]) => id)
+  let keep = tail.length
+  for (; keep > 0; keep -= 1) {
+    const moving = new Set(tail.slice(keep))
+    const rest = order.filter((id) => !moving.has(id))
+    if (tail.slice(0, keep).every((id, index) => rest[rest.length - keep + index] === id)) break
+  }
+  const bar = [...order]
+  return tail.slice(keep).map((id) => {
     bar.splice(bar.indexOf(id), 1)
-    // After its predecessor in target order; the first tab goes before every tab that stays.
-    const index = k > 0
-      ? bar.indexOf(target[k - 1]) + 1
-      : Math.min(...[...stays].map((stay) => bar.indexOf(stay)))
-    bar.splice(index, 0, id)
-    plan.push({ id, index })
+    bar.push(id)
+    return { id, index: bar.length - 1 }
   })
-  return plan
+}
+
+/** A short, order-independent name for a set of tabs. TUIs that share one tab list publish the same key. */
+export function listKey(ids) {
+  let hash = 0x811c9dc5
+  for (const char of [...ids].sort().join("\n")) {
+    hash ^= char.charCodeAt(0)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(36)
 }
 
 /** Tabs that need you, most urgent first: highest rank, then longest-waiting. */
@@ -200,17 +173,19 @@ export function ownerOf(store, root, { now, ttlMs, self, selfTab }) {
 }
 
 /**
- * Tabs that are active in some other live TUI. Entries older than ttlMs are
- * ignored, so a crashed TUI stops pinning its tab.
+ * The one TUI that moves tabs. TUIs on a server that show the same tab list
+ * (scope "global", or "cwd" in one directory) share it, and every one of them
+ * hears every event, so two movers would replay each other's moves. Among the
+ * live TUIs that publish this list key, the lowest controller id wins, so every
+ * TUI picks the same one. Entries older than ttlMs drop out, so a crashed mover
+ * hands over.
  */
-export function livePins(store, { now, ttlMs, self }) {
-  const pins = new Set()
-  const tuis = store && typeof store === "object" ? store.tuis : undefined
-  if (!tuis || typeof tuis !== "object") return pins
+export function moverOf(store, { now, ttlMs, self, list }) {
+  const tuis = store && typeof store === "object" && store.tuis && typeof store.tuis === "object" ? store.tuis : {}
+  let mover = self
   for (const [id, entry] of Object.entries(tuis)) {
-    if (id === self || !entry || typeof entry !== "object") continue
-    if (typeof entry.tab !== "string" || typeof entry.at !== "number") continue
-    if (now - entry.at < ttlMs) pins.add(entry.tab)
+    if (id === self || !live(entry, now, ttlMs) || entry.list !== list) continue
+    if (id < mover) mover = id
   }
-  return pins
+  return mover
 }

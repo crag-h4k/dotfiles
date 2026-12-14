@@ -160,12 +160,14 @@ places.
   Setup runs more than once, so cleanup must remove every listener, timer, and
   stored entry. Start the notifier detached and never await it. `ui.tabs.move`
   applies in call order but a read in the same tick still shows the old order, and
-  focus follows the session, not the index. Plan indexes with remove-then-insert
-  semantics, never move a tab that any live TUI has active, and keep sorting
-  seeded off until the macOS focus behavior is checked by hand. Plugin storage syncs
-  across TUI processes; keep the shared active set small and TTL-bound. Do not
-  bring back `plugins/priority-tabs`: its viewed-time tiebreak reordered every
-  visited tab.
+  focus follows the session, not the index. With `tabs.scope` `global` (or `cwd` in
+  one directory) every TUI on a server shares one tab list, stored under a file
+  lock, and hears every event, so only the elected mover (`moverOf` in `rank.mjs`)
+  may call `move`. Move a tab only on activity events, never on view state, unread
+  markers, or `time.updated`, and keep sorting seeded off until the macOS focus
+  behavior is checked by hand. Plugin storage syncs across TUI processes; keep the
+  shared active set small and TTL-bound. Do not bring back
+  `plugins/priority-tabs`: its viewed-time tiebreak reordered every visited tab.
 - Seed `experimental.location_idle_timeout: false` in the server config, keeping
   local durations and other experimental fields/comments. It requires OpenCode
   2.1.2 (#57476); #57416 protects pending questions, permissions, and background jobs

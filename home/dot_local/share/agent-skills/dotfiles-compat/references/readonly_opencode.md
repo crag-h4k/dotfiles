@@ -185,12 +185,12 @@ node -p "Object.keys(require('$HOME/.config/opencode/node_modules/@opencode/plug
 head -c 2500 ~/.config/opencode/node_modules/@opencode/plugin/dist/runtime-modules.js
 ```
 
-Events and footer slots the notifier and footer depend on:
+Events and footer slots the notifier, tab sorting, and footer depend on:
 
 ```sh
-rg -o '"(form|permission|session)\.[a-z_.]+"' home/dot_config/opencode/v2-plugins/attention-tabs/alerts.mjs | sort -u
+rg -o -N --no-filename '"(form|permission|session)\.[a-z_.]+"' home/dot_config/opencode/v2-plugins/attention-tabs/alerts.mjs home/dot_config/opencode/v2-plugins/attention-tabs/controller.mjs | sort -u
 cd ~/.config/opencode/node_modules
-rg -o -N --no-filename '"(session\.execution\.succeeded|permission\.asked|form\.created)"' @opencode/schema/dist | sort | uniq -c
+rg -o -N --no-filename '"(session\.execution\.(started|succeeded|failed|interrupted)|permission\.asked|form\.created)"' @opencode/schema/dist | sort | uniq -c
 rg -o -N --no-filename '"(prompt|home|session)\.footer[a-z.]*"' @opencode/plugin/dist/tui | sort -u
 ```
 

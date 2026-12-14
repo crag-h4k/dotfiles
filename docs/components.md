@@ -409,7 +409,8 @@ task. Switching back to Build restores Build's rules; other sessions and
 subagents keep their own modes.
 
 `<leader>t` opens the built-in session list. Native session tabs keep OpenCode's
-default ordering; automatic priority sorting is being developed separately.
+default ordering unless the attention-tabs `sort` option is on; see
+[OpenCode attention tabs](#opencode-attention-tabs).
 
 `Home` and `<leader>f` move to the first message; the second works on keyboards
 without a Home key. `Ctrl+G`, OpenCode's default for that action, is no longer
@@ -483,45 +484,62 @@ session tab, so the plugin reads the tab list and each tab's whole session
 family, including subagents. It works without tmux. Only the pane tint needs
 tmux and the notifier.
 
+Every tab gets an urgency class. The class drives the jump order, the banner, and
+the pane tint. It never moves a tab.
+
 | Class | Rank | Source |
 | --- | --- | --- |
 | Permission or error | 4 | A pending permission in the tab or its subagents, or an `error` unread marker |
 | Question | 3 | A pending question form |
 | Completion | 2 | An `activity` unread marker |
-| Busy or idle | 0 | Never moves a tab |
+| Busy or idle | 0 | Nothing waiting on you |
 
-Furthest right is most urgent. Within a rank, the longest-waiting tab sits
-furthest right, so a tab that just changed lands on the left edge of its class.
-The wait is dated from the waiting session's own update time, so every TUI
-computes the same order from the same server state. Rank 0 tabs keep the order
-you gave them.
+With `sort` on, tab order follows activity instead, newest furthest right. A tab
+moves to the right end when one of these arrives:
+
+| Activity | Event |
+| --- | --- |
+| You send a prompt, or a queued one starts | `session.execution.started` on the tab's root session |
+| A turn finishes or fails | `session.execution.succeeded` or `session.execution.failed` on the root |
+| You interrupt a turn | `session.execution.interrupted` with reason `user` |
+| The tab or one of its subagents asks for permission or asks a question | `permission.asked` or `form.created` |
+
+Looking at a tab never moves it, and neither does its unread marker or busy
+flag. A subagent's own turns, a server shutdown, and an idle eviction don't count
+either. The server sends one start and one end per busy period, so answering a
+permission mid-turn is not a second move. Nothing is re-sorted at launch: a tab
+with no activity since the TUI started stays where you left it.
 
 | Surface | Behavior |
 | --- | --- |
-| Sorting | Off by default (`sort`). Moves only the tabs whose class changed, after a 300 ms trailing debounce. It never re-sorts the whole bar and pauses while a leader chord is pending |
+| Sorting | Off by default (`sort`). Moves a tab to the right end on activity, after a 300 ms trailing debounce. A burst moves each tab once, in the server's event order, and waits while a leader chord is pending. The tab in view moves too and keeps focus, because the TUI tracks it by session, not by position |
 | Toast | A permission or question in another tab raises a toast. OpenCode adds its clickable Open action when that tab's root differs from the one on screen |
 | Banner | A clickable line above the prompt names the top-ranked other tab with a pending permission, question, or error. Unread completion markers do not leave a banner. Clicking it focuses that tab |
 | Jump | `attention.jump` (default `<leader>z`, `/attention-jump`, command palette) focuses the most urgent other tab. Repeat to step through the rest in rank order |
-| Pause | `attention.sort.pause` (`/attention-sort`, command palette) toggles sorting so you can drag a tab by hand |
+| Pause | `attention.sort.pause` (`/attention-sort`, command palette) toggles sorting so you can drag a tab by hand. Activity while paused is dropped, not replayed on resume |
 | tmux tint | Asks the notifier to tint the pane: `tint own <group>` for the tab in view, `tint elsewhere <group>` for another tab that is waiting on a permission, question, or error, `tint clear` for none. Another tab that only finished does not tint the pane, because with many tabs one is nearly always unread. The first state is always sent, so a tint an earlier process left is dropped, and the tint is cleared when the TUI exits. A tint for a waiting tab is held for 400 ms after the plugin starts, so the release of a controller it replaced on a reload cannot erase it. Applied on a change of state only, so a keypress or click that clears a tint, an elsewhere one included, is not undone. See [notifications](notifications.md) |
 
-A tab that is active in any live TUI is never moved. Each TUI writes its active
-tab and a heartbeat to the plugin's shared storage, and every sorter skips the
-tabs in the union of the live entries. An entry stops counting once it is older
-than `activeTtlMs`, so a crashed TUI releases its tab.
+TUIs on one server share a tab list (`tabs.scope` `global`, or `cwd` in the same
+directory), and every one of them hears every event, so only one of them moves
+tabs. Each TUI writes its active tab, a key for its set of open tabs, and a
+heartbeat to the plugin's shared storage. Among the live TUIs that publish the
+same key, the lowest id moves and the rest skip the batch. An entry stops counting
+once it is older than `activeTtlMs`, so a crashed mover hands over. Two `cwd`
+lists that happen to hold the same sessions elect a single mover between them, and
+the other list stays put.
 
 Set the options on the `./v2-plugins/attention-tabs` entry in `cli.json`:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `sort` | `false` | Reorder tabs by urgency. Seeded off |
+| `sort` | `false` | Move a tab to the right end on activity. Seeded off |
 | `jumpKey` | `<leader>z` | Chord for `attention.jump`. `false` or `"none"` leaves it unbound. Seeded |
 | `toast` | `true` | Toast for another tab's permission or question |
 | `banner` | `true` | Banner above the prompt |
 | `tmuxSink` | `true` | Tint the tmux pane through the notifier |
 | `notifierCommand` | `~/.config/notify/opencode-events.sh` | The command the tint calls |
-| `debounceMs` | `300` | Trailing debounce before a sort |
-| `activeTtlMs` | `15000` | How long another TUI's active tab stays pinned without a heartbeat |
+| `debounceMs` | `300` | Trailing debounce before tabs move |
+| `activeTtlMs` | `15000` | How long another TUI's entry counts without a heartbeat, for ownership and the mover |
 | `debugLog` | none | A file path; appends one JSON line per decision for diagnosis |
 
 The tint runs only when `tmuxSink` is true, `$TMUX` and `$TMUX_PANE` are set, and
@@ -530,15 +548,15 @@ keeps working. The command is started detached with its output ignored and is ne
 awaited.
 
 Sorting ships off. An earlier sorter was disabled over a focus problem on macOS
-that no headless test reproduces, and this version has not been checked on that
-machine. In an isolated tmux session with a stand-in tab, moving a tab left focus
-with the same session. Turn `sort` on after you have watched a move on your own
-terminal. A click on the banner and the pane tint were confirmed with synthetic
-mouse events in isolated tmux; the real Ghostty click is a manual check.
+that no headless test reproduces. This one moves the tab in view, which the
+OpenCode source says keeps focus, but nobody has watched that on macOS yet. Turn
+`sort` on after you have watched a move on your own terminal. A click on the
+banner and the pane tint were confirmed with synthetic mouse events in isolated
+tmux; the real Ghostty click is a manual check.
 
-The older `plugins/priority-tabs` experiment is gone. Its viewed-time tiebreak
-reordered every tab you visited and is the likely cause of its focus bug, so
-nothing replaced it.
+The older `plugins/priority-tabs` experiment is gone. It sorted by view time, so
+every tab you visited moved, and that is the likely cause of its focus bug.
+Activity order never reads view time.
 
 ### OpenCode V2 footer
 
