@@ -704,10 +704,11 @@ Keep the same Sidequest package reference in `opencode.jsonc` and
 
 The attention-tabs entry is a local path in the object form,
 `{"package": "./v2-plugins/attention-tabs", "options": {...}}`, and the merge
-matches it by that path. Only two options are seeded: `sort` (`false`) and
-`jumpKey` (`<leader>z`). The rest keep the plugin's own defaults, so a later
-default reaches every host instead of being frozen by an earlier apply. To turn
-tab sorting on, set `"sort": true` in that entry; later applies keep it. To turn
+matches it by that path. Only `jumpKey` (`<leader>z`) is seeded. The rest keep
+the plugin's own defaults, so a later default reaches every host instead of being
+frozen by an earlier apply. Tabs follow activity order by default; to keep
+OpenCode's own order, set `"order": "default"` in that entry, and later applies
+keep it. The merge removes the retired `sort` option. To turn
 the plugin off, append `-dotfiles.attention-tabs` to `plugins`. The
 [attention tabs section](components.md#opencode-attention-tabs) lists every
 option.

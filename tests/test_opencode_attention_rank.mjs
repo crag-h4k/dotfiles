@@ -3,13 +3,13 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   RANK,
+  activityMoves,
   familyState,
-  livePins,
+  listKey,
+  moverOf,
   nextUrgent,
   ownerOf,
-  planMoves,
   sinkState,
-  targetOrder,
   topOther,
   urgentOrder,
 } from "../home/dot_config/opencode/v2-plugins/attention-tabs/rank.mjs"
@@ -79,87 +79,60 @@ test("completion and error date from the root session; idle and busy carry no da
   assert.equal(familyState({ members: [], unread: "error", updated: undefined }).since, 0)
 })
 
-test("furthest right is most urgent and rank 0 keeps the order you gave it", () => {
-  // Ported from the retired priority-tabs test, minus its viewed tiebreak.
-  const entries = [tab("recent"), tab("permission", 4, 5), tab("old"), tab("question", 3, 2), tab("unread", 2, 20)]
-  assert.deepEqual(targetOrder(entries, new Set()), ["recent", "old", "unread", "question", "permission"])
-})
-
-test("within a rank the longest-waiting tab sits furthest right", () => {
-  const entries = [tab("newest", 4, 300), tab("oldest", 4, 100), tab("middle", 4, 200)]
-  assert.deepEqual(targetOrder(entries, new Set()), ["newest", "middle", "oldest"])
-  const completions = [tab("b", 2, 10), tab("a", 2, 50)]
-  assert.deepEqual(targetOrder(completions, new Set()), ["a", "b"])
-})
-
-test("equal waits keep the current order so every sorter reaches one target", () => {
-  const entries = [tab("x", 3, 7), tab("y", 3, 7), tab("z", 3, 7)]
-  assert.deepEqual(targetOrder(entries, new Set()), ["x", "y", "z"])
-})
-
-test("visiting a tab never reorders anything: an already ordered bar plans no moves", () => {
-  const entries = [tab("a"), tab("b"), tab("c", 2, 5), tab("d", 3, 9), tab("e", 4, 1)]
-  assert.deepEqual(planMoves(entries, new Set()), [])
-  assert.deepEqual(planMoves([], new Set()), [])
-})
-
-test("a newly urgent tab moves once, to the left edge of its class, and nothing else moves", () => {
-  const order = ["a", "b", "c", "d", "e"]
-  // e has waited longest on a permission; b has just asked for one (the newest); d finished earlier.
-  const entries = [tab("a"), tab("b", 4, 90), tab("c"), tab("d", 2, 50), tab("e", 4, 10)]
-  const plan = planMoves(entries, new Set())
+test("activity moves one tab to the right end and leaves the rest in the order you gave them", () => {
+  const order = ["a", "b", "c", "d"]
+  const plan = activityMoves(order, [["b", 50]])
   assert.deepEqual(plan, [{ id: "b", index: 3 }])
-  const result = apply(order, plan)
-  assert.deepEqual(result, ["a", "c", "d", "b", "e"])
-  // The whole bar is not re-sorted: the untouched tabs keep their relative order.
-  assert.deepEqual(result.filter((id) => id !== "b"), ["a", "c", "d", "e"])
+  assert.deepEqual(apply(order, plan), ["a", "c", "d", "b"])
 })
 
-test("a tab that settled to idle sits beside the idle tabs, not at the far left", () => {
-  const entries = [tab("a"), tab("b", 4, 5), tab("c", 2, 7), tab("d")]
-  const plan = planMoves(entries, new Set())
-  assert.deepEqual(apply(["a", "b", "c", "d"], plan), ["a", "d", "c", "b"])
-  // Reversing b, c, d takes two moves; a one-tab change takes one.
-  assert.equal(plan.length, 2)
-  const stuck = [tab("a"), tab("b"), tab("c", 3, 5), tab("d")]
-  assert.deepEqual(apply(["a", "b", "c", "d"], planMoves(stuck, new Set())), ["a", "b", "d", "c"])
+test("a batch moves oldest activity first, so the newest ends furthest right", () => {
+  const order = ["a", "b", "c", "d"]
+  const plan = activityMoves(order, [["c", 90], ["a", 10], ["b", 50]])
+  assert.deepEqual(apply(order, plan), ["d", "a", "b", "c"])
+  // Equal times fall back to the session id, so every TUI orders a batch the same way.
+  assert.deepEqual(apply(order, activityMoves(order, [["c", 5], ["b", 5]])), ["a", "d", "b", "c"])
 })
 
-test("a tab active in any live TUI is never moved and the others sort around it", () => {
-  const entries = [tab("a", 4, 5), tab("b"), tab("c", 3, 5), tab("d")]
-  const pinned = new Set(["a"])
-  const plan = planMoves(entries, pinned)
-  assert.ok(plan.every((move) => move.id !== "a"), JSON.stringify(plan))
-  const result = apply(["a", "b", "c", "d"], plan)
-  assert.deepEqual(result.filter((id) => id !== "a"), ["b", "d", "c"])
-  assert.deepEqual(targetOrder(entries, pinned), ["b", "d", "c"])
+test("a tab already at the end, a closed tab, and an empty batch move nothing", () => {
+  assert.deepEqual(activityMoves(["a", "b"], [["b", 9]]), [])
+  assert.deepEqual(activityMoves(["a", "b"], [["gone", 9]]), [])
+  assert.deepEqual(activityMoves(["a", "b"], []), [])
+  assert.deepEqual(activityMoves([], [["a", 1]]), [])
 })
 
-test("pinning every tab plans nothing", () => {
-  const entries = [tab("a", 4, 5), tab("b"), tab("c", 3, 5)]
-  assert.deepEqual(planMoves(entries, new Set(["a", "b", "c"])), [])
+test("batch tabs that already end the bar in order stay put; only the rest move", () => {
+  const order = ["a", "b", "c", "d"]
+  // c and d already end the bar oldest first, so only b moves.
+  assert.deepEqual(activityMoves(order, [["c", 1], ["d", 2], ["b", 3]]), [{ id: "b", index: 3 }])
+  // c is newer than d, so c alone moves past d.
+  assert.deepEqual(activityMoves(order, [["d", 1], ["c", 2]]), [{ id: "c", index: 3 }])
+  assert.deepEqual(apply(order, activityMoves(order, [["d", 1], ["c", 2]])), ["a", "b", "d", "c"])
 })
 
-test("plans converge, never touch a pinned tab, and use the fewest moves", () => {
+test("every batch ends the bar in time order, with at most one move per tab, and a replay moves nothing", () => {
   let seed = 7
   const random = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296
   for (let round = 0; round < 300; round += 1) {
-    const size = 1 + Math.floor(random() * 9)
-    const entries = Array.from({ length: size }, (_, index) =>
-      tab(`t${index}`, [0, 0, 2, 3, 4][Math.floor(random() * 5)], Math.floor(random() * 4) * 10),
-    )
-    const order = ids(entries)
-    const pinned = new Set(order.filter(() => random() < 0.25))
-    const plan = planMoves(entries, pinned)
+    const order = Array.from({ length: 1 + Math.floor(random() * 9) }, (_, index) => `t${index}`)
+    const batch = order.filter(() => random() < 0.4).map((id) => [id, Math.floor(random() * 4) * 10])
+    const plan = activityMoves(order, batch)
     const result = apply(order, plan)
-    assert.ok(plan.every((move) => !pinned.has(move.id)), `pinned moved in round ${round}`)
-    assert.deepEqual(result.filter((id) => !pinned.has(id)), targetOrder(entries, pinned), `round ${round}`)
-    const settled = entries
-      .map((entry) => ({ ...entry, order: result.indexOf(entry.sessionID) }))
-      .sort((a, b) => a.order - b.order)
-    assert.deepEqual(planMoves(settled, pinned), [], `not idempotent in round ${round}`)
-    assert.ok(plan.length <= Math.max(0, size - pinned.size - 1), `too many moves in round ${round}`)
+    const expected = batch
+      .toSorted((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1))
+      .map(([id]) => id)
+    assert.deepEqual(result.slice(order.length - expected.length), expected, `round ${round}`)
+    assert.deepEqual(result.slice(0, order.length - expected.length), order.filter((id) => !expected.includes(id)), `others kept their order in round ${round}`)
+    assert.ok(plan.length <= batch.length, `too many moves in round ${round}`)
+    assert.deepEqual(activityMoves(result, batch), [], `replay moved in round ${round}`)
   }
+})
+
+test("a list key names the set of tabs, not their order", () => {
+  assert.equal(listKey(["a", "b", "c"]), listKey(["c", "a", "b"]))
+  assert.notEqual(listKey(["a", "b"]), listKey(["a", "b", "c"]))
+  assert.notEqual(listKey(["ab"]), listKey(["a", "b"]))
+  assert.equal(typeof listKey([]), "string")
 })
 
 test("jump order is rank first, then longest-waiting first", () => {
@@ -230,21 +203,26 @@ test("sink state: an elsewhere key ignores tab order, wait times, finished tabs 
   assert.equal(sinkState([tab("z"), tab("p", 4, 1), tab("q", 3, 5)], "z").key, base)
 })
 
-test("live pins are every other TUI's active tab until the entry expires", () => {
+test("one live TUI per shared tab list moves tabs: the lowest id, the same in every TUI", () => {
   const store = {
     tuis: {
-      me: { tab: "mine", at: 1000 },
-      fresh: { tab: "theirs", at: 990 },
-      stale: { tab: "gone", at: 100 },
-      home: { tab: null, at: 995 },
+      b: { tab: "x", at: 990, list: "L" },
+      a: { tab: "y", at: 995, list: "L" },
+      0: { tab: "z", at: 100, list: "L" },
+      elsewhere: { tab: "w", at: 999, list: "M" },
+      legacy: { tab: "v", at: 999 },
       junk: "not an entry",
     },
   }
-  assert.deepEqual([...livePins(store, { now: 1000, ttlMs: 100, self: "me" })].sort(), ["theirs"])
-  assert.deepEqual([...livePins(store, { now: 1000, ttlMs: 10, self: "me" })], [])
-  assert.deepEqual([...livePins(store, { now: 1000, ttlMs: 2000, self: "me" })].sort(), ["gone", "theirs"])
-  assert.deepEqual([...livePins(undefined, { now: 1, ttlMs: 5, self: "me" })], [])
-  assert.deepEqual([...livePins({ tuis: undefined }, { now: 1, ttlMs: 5, self: "me" })], [])
+  const mover = (self, extra = {}) => moverOf(store, { now: 1000, ttlMs: 100, self, list: "L", ...extra })
+  assert.equal(mover("b"), "a")
+  assert.equal(mover("a"), "a")
+  assert.equal(mover("c"), "a")
+  // A stale entry has handed over, even with the lowest id; another list's TUI moves its own list.
+  assert.equal(mover("z", { ttlMs: 1 }), "z")
+  assert.equal(moverOf(store, { now: 1000, ttlMs: 100, self: "z", list: "M" }), "elsewhere")
+  assert.equal(moverOf(undefined, { now: 1, ttlMs: 5, self: "me", list: "L" }), "me")
+  assert.equal(moverOf({ tuis: undefined }, { now: 1, ttlMs: 5, self: "me", list: "L" }), "me")
 })
 
 // ---- ownership ----------------------------------------------------------------------------

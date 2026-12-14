@@ -7,6 +7,7 @@ import test, { after } from "node:test"
 import { DEFAULTS, SINK_SETTLE_MS, createController, normalizeOptions } from "../home/dot_config/opencode/v2-plugins/attention-tabs/controller.mjs"
 import { OSC_RESET, createSink, createTerminalSink, oscBackground, parsePalette, resolveCommand, watchMouse } from "../home/dot_config/opencode/v2-plugins/attention-tabs/sink.mjs"
 import { alertGroup } from "../home/dot_config/opencode/v2-plugins/attention-tabs/alerts.mjs"
+import { listKey } from "../home/dot_config/opencode/v2-plugins/attention-tabs/rank.mjs"
 
 const PLUGIN = new URL("../home/dot_config/opencode/v2-plugins/attention-tabs/", import.meta.url)
 const read = (name) => readFileSync(new URL(name, PLUGIN), "utf8")
@@ -180,9 +181,9 @@ test("a missing real command is not available and does not throw", () => {
 
 // ---- options ------------------------------------------------------------------------------
 
-test("sorting ships off and the other defaults match the design", () => {
+test("activity order is on by default and the other defaults match the design", () => {
   assert.deepEqual(DEFAULTS, {
-    sort: false,
+    order: "activity",
     jumpKey: "<leader>z",
     toast: true,
     banner: true,
@@ -199,7 +200,7 @@ test("sorting ships off and the other defaults match the design", () => {
 
 test("options keep valid values and fall back to defaults for invalid ones", () => {
   const options = normalizeOptions({
-    sort: true,
+    order: "default",
     jumpKey: "<leader>g",
     toast: false,
     banner: false,
@@ -209,7 +210,7 @@ test("options keep valid values and fall back to defaults for invalid ones", () 
     activeTtlMs: 4000,
     debugLog: "/x/log",
   })
-  assert.equal(options.sort, true)
+  assert.equal(options.order, "default")
   assert.equal(options.jumpKey, "<leader>g")
   assert.equal(options.toast, false)
   assert.equal(options.banner, false)
@@ -217,7 +218,7 @@ test("options keep valid values and fall back to defaults for invalid ones", () 
   assert.equal(options.notifierCommand, "/x/notify")
   assert.equal(options.debounceMs, 50)
   assert.equal(options.activeTtlMs, 4000)
-  const bad = normalizeOptions({ sort: "yes", debounceMs: -5, activeTtlMs: "soon", jumpKey: 4, toast: "no", notifierCommand: 9 })
+  const bad = normalizeOptions({ order: "manual", debounceMs: -5, activeTtlMs: "soon", jumpKey: 4, toast: "no", notifierCommand: 9 })
   assert.deepEqual(bad, DEFAULTS)
   assert.equal(normalizeOptions({ jumpKey: false }).jumpKey, false)
   assert.equal(normalizeOptions({ jumpKey: "none" }).jumpKey, false)
@@ -373,7 +374,8 @@ function harness({ options = {}, tabs = ["a", "b", "c", "d"], active = "a", rout
   controller.start()
   // Past the settle window a tint is sent at once. Tests of the window leave this off.
   if (settled) clock.advance(SINK_SETTLE_MS)
-  const emit = (type, data) => [...(listeners.get(type) ?? [])].forEach((handler) => handler({ type, data }))
+  const emit = (type, data, created) =>
+    [...(listeners.get(type) ?? [])].forEach((handler) => handler({ type, data, ...(created === undefined ? {} : { created }) }))
   return {
     clock,
     calls,
@@ -386,25 +388,25 @@ function harness({ options = {}, tabs = ["a", "b", "c", "d"], active = "a", rout
     set(id, patch) { Object.assign(state.tabs.find((tab) => tab.sessionID === id), patch) },
     command: (id) => controller.commands().find((command) => command.id === id),
     change() { controller.changed() },
-    otherTui(tab, at = clock.now()) { state.store.tuis.other = { tab, at } },
   }
 }
 
-const SORT = { sort: true }
+const SORT = { order: "activity" }
+const DEFAULT_ORDER = { order: "default" }
+const finish = (h, sessionID, created) => h.emit("session.execution.succeeded", { sessionID }, created)
 
-test("sorting is off by default: an urgent tab does not move", () => {
-  const h = harness()
-  h.state.permissions.b = 1
-  h.change()
+test("order \"default\" leaves OpenCode's tab order alone: activity moves no tab", () => {
+  const h = harness({ options: DEFAULT_ORDER })
+  finish(h, "b")
+  h.emit("permission.asked", { id: "p", sessionID: "c", action: "x", resources: [] })
   h.clock.advance(5000)
   assert.deepEqual(h.calls.moves, [])
   assert.deepEqual(h.order(), ["a", "b", "c", "d"])
 })
 
-test("with sorting on, an urgent tab moves to the right after the debounce, not before", () => {
-  const h = harness({ options: SORT })
-  h.state.permissions.b = 1
-  h.change()
+test("by default a finished turn moves its tab to the right end after the debounce, not before", () => {
+  const h = harness()
+  finish(h, "b")
   h.clock.advance(299)
   assert.deepEqual(h.calls.moves, [])
   h.clock.advance(1)
@@ -412,94 +414,97 @@ test("with sorting on, an urgent tab moves to the right after the debounce, not 
   assert.deepEqual(h.order(), ["a", "c", "d", "b"])
 })
 
-test("a burst of changes sorts once, a debounce after the last", () => {
+test("a prompt, a permission, a question, a failure, and your interrupt each count as activity", () => {
+  for (const [type, data] of [
+    ["session.execution.started", { sessionID: "b" }],
+    ["permission.asked", { id: "p", sessionID: "b", action: "bash", resources: [] }],
+    ["form.created", { form: { id: "f", sessionID: "b", title: "Pick one" } }],
+    ["session.execution.failed", { sessionID: "b", error: {} }],
+    ["session.execution.interrupted", { sessionID: "b", reason: "user" }],
+  ]) {
+    const h = harness({ options: SORT })
+    h.emit(type, data)
+    h.clock.advance(300)
+    assert.deepEqual(h.order(), ["a", "c", "d", "b"], type)
+  }
+})
+
+test("viewing a tab, its unread marker, and its busy flag never move it", () => {
   const h = harness({ options: SORT })
+  h.set("c", { unread: "activity", busy: true })
   h.state.permissions.b = 1
   h.change()
-  h.clock.advance(200)
-  h.state.forms.c = 1
+  h.controller.focus("d")
+  h.emit("session.viewed", { sessionID: "d", idle: 1 })
   h.change()
+  h.clock.advance(5000)
+  assert.deepEqual(h.calls.moves, [])
+})
+
+test("a shutdown or an idle eviction is not activity", () => {
+  const h = harness({ options: SORT })
+  h.emit("session.execution.interrupted", { sessionID: "b", reason: "shutdown" })
+  h.emit("session.execution.interrupted", { sessionID: "c", reason: "inactivity" })
+  h.clock.advance(5000)
+  assert.deepEqual(h.calls.moves, [])
+})
+
+test("a subagent's permission or question moves its parent's tab; its own turns do not", () => {
+  const h = harness({ options: SORT })
+  h.state.sessions.child = { id: "child", parentID: "b", time: { updated: 70 }, location: { directory: "/w" } }
+  finish(h, "child")
+  h.emit("session.execution.started", { sessionID: "child" })
+  h.clock.advance(300)
+  assert.deepEqual(h.calls.moves, [])
+  h.emit("permission.asked", { id: "p", sessionID: "child", action: "x", resources: [] })
+  h.clock.advance(300)
+  assert.deepEqual(h.order(), ["a", "c", "d", "b"])
+})
+
+test("a burst moves each tab once, a debounce after the last event, newest furthest right", () => {
+  const h = harness({ options: SORT })
+  finish(h, "c", 20)
+  h.clock.advance(200)
+  h.emit("session.execution.started", { sessionID: "b" }, 10)
   h.clock.advance(200)
   assert.deepEqual(h.calls.moves, [])
   h.clock.advance(100)
-  assert.deepEqual(h.order(), ["a", "d", "c", "b"])
+  assert.deepEqual(h.order(), ["a", "d", "b", "c"], "ordered by the server's event time")
   const before = h.calls.moves.length
   h.clock.advance(5000)
   assert.equal(h.calls.moves.length, before)
 })
 
+test("the tab in view moves right away and keeps focus", () => {
+  const h = harness({ options: SORT, active: "b" })
+  h.emit("session.execution.started", { sessionID: "b" })
+  h.clock.advance(300)
+  assert.deepEqual(h.order(), ["a", "c", "d", "b"])
+  assert.deepEqual(h.calls.focus, [])
+  assert.equal(h.state.tabs.find((tab) => tab.active).sessionID, "b")
+})
+
+test("a tab already at the end, or with no open tab, does not move", () => {
+  const h = harness({ options: SORT })
+  finish(h, "d")
+  finish(h, "not-open")
+  h.clock.advance(300)
+  assert.deepEqual(h.calls.moves, [])
+})
+
 test("the debounce option sets the wait", () => {
-  const h = harness({ options: { sort: true, debounceMs: 50 } })
-  h.state.permissions.b = 1
-  h.change()
+  const h = harness({ options: { debounceMs: 50 } })
+  finish(h, "b")
   h.clock.advance(49)
   assert.deepEqual(h.calls.moves, [])
   h.clock.advance(1)
   assert.equal(h.calls.moves.length, 1)
 })
 
-test("the tab in view is never moved and the rest sort around it", () => {
-  const h = harness({ options: SORT, active: "b" })
-  h.state.permissions.b = 1
-  h.state.forms.c = 1
-  h.change()
-  h.clock.advance(300)
-  assert.ok(h.calls.moves.every((move) => move.id !== "b"))
-  assert.deepEqual(h.order().filter((id) => id !== "b"), ["a", "d", "c"])
-})
-
-test("a tab active in another live TUI is skipped until its entry expires", () => {
-  const h = harness({ options: { sort: true, activeTtlMs: 15000 } })
-  h.otherTui("b")
-  h.state.permissions.b = 1
-  h.change()
-  h.clock.advance(300)
-  assert.deepEqual(h.calls.moves, [], "pinned by the other TUI")
-  // The other TUI never heartbeats again; the entry ages out and the next tick sorts.
-  h.clock.advance(16000)
-  assert.deepEqual(h.calls.moves, [{ id: "b", index: 3 }])
-})
-
-test("a live heartbeat from the other TUI keeps its tab pinned", () => {
-  const h = harness({ options: { sort: true, activeTtlMs: 15000 } })
-  h.state.permissions.b = 1
-  h.change()
-  h.state.store.tuis.other = { tab: "b", at: h.clock.now() }
-  for (let i = 0; i < 6; i += 1) {
-    h.clock.advance(5000)
-    h.state.store.tuis.other = { tab: "b", at: h.clock.now() }
-  }
-  assert.deepEqual(h.calls.moves, [])
-})
-
-test("each TUI publishes its active tab and heartbeat, and removes its entry on cleanup", () => {
-  const h = harness({ options: { sort: true, activeTtlMs: 15000 } })
-  h.change()
-  assert.deepEqual(h.state.store.tuis.me, { tab: "a", at: h.clock.now(), owner: "me" })
-  const first = h.state.store.tuis.me.at
-  h.clock.advance(6000)
-  assert.ok(h.state.store.tuis.me.at > first, "heartbeat refreshed the entry")
-  h.controller.focus("c")
-  h.change()
-  assert.equal(h.state.store.tuis.me.tab, "c")
-  h.controller.dispose()
-  assert.equal(h.state.store.tuis.me, undefined)
-})
-
-test("long-dead entries from other TUIs are pruned by the next write", () => {
-  const h = harness({ options: { sort: true, activeTtlMs: 1000 } })
-  h.state.store.tuis.ghost = { tab: "c", at: h.clock.now() - 100000 }
-  h.state.store.tuis.fresh = { tab: "d", at: h.clock.now() }
-  h.change()
-  h.clock.advance(1000)
-  assert.equal(h.state.store.tuis.ghost, undefined)
-})
-
-test("sorting pauses while a leader chord is pending and resumes after it", () => {
+test("sorting waits while a leader chord is pending and resumes after it", () => {
   const h = harness({ options: SORT })
   h.state.pending = [{ key: "ctrl+x" }]
-  h.state.permissions.b = 1
-  h.change()
+  finish(h, "b")
   h.clock.advance(1500)
   assert.deepEqual(h.calls.moves, [])
   h.state.pending = []
@@ -507,48 +512,83 @@ test("sorting pauses while a leader chord is pending and resumes after it", () =
   assert.equal(h.calls.moves.length, 1)
 })
 
-test("attention.sort.pause toggles sorting for manual drags", () => {
+test("attention.sort.pause drops activity while paused, and nothing replays on resume", () => {
   const h = harness({ options: SORT })
   const pause = h.command("attention.sort.pause")
   assert.ok(pause)
+  finish(h, "c")
   pause.run()
   assert.equal(h.controller.isPaused(), true)
-  h.state.permissions.b = 1
-  h.change()
+  finish(h, "b")
   h.clock.advance(2000)
   assert.deepEqual(h.calls.moves, [])
   pause.run()
   assert.equal(h.controller.isPaused(), false)
+  h.clock.advance(2000)
+  assert.deepEqual(h.calls.moves, [])
+  finish(h, "b")
   h.clock.advance(300)
-  assert.equal(h.calls.moves.length, 1)
+  assert.deepEqual(h.calls.moves, [{ id: "b", index: 3 }])
   assert.equal(h.calls.toasts.length, 2)
 })
 
-test("pausing says so when sorting is off in the options", () => {
-  const h = harness()
+test("pausing says so when the order option is \"default\"", () => {
+  const h = harness({ options: DEFAULT_ORDER })
   h.command("attention.sort.pause").run()
   assert.equal(h.controller.isPaused(), false)
-  assert.match(h.calls.toasts.at(-1).message, /off/i)
+  assert.match(h.calls.toasts.at(-1).message, /order option/)
 })
 
-test("an error and a completion rank by the ladder through the tab's unread marker", () => {
-  const h = harness({ options: SORT })
-  h.set("b", { unread: "activity" })
-  h.set("c", { unread: "error" })
-  h.state.sessions.b.time.updated = 50
-  h.state.sessions.c.time.updated = 60
-  h.change()
+// one mover per shared tab list
+
+const LIST = listKey(["a", "b", "c", "d"])
+
+test("another live TUI on the same tab list with a lower id moves the tabs, so this one does not", () => {
+  const h = harness({ options: { activeTtlMs: 15000 } })
+  h.state.store.tuis["0-other"] = { tab: "c", list: LIST, at: h.clock.now() }
+  finish(h, "b")
   h.clock.advance(300)
-  assert.deepEqual(h.order(), ["a", "d", "b", "c"])
+  assert.deepEqual(h.calls.moves, [], "the other TUI moves this list")
+  // The other TUI stops its heartbeat; once its entry ages out this one takes over.
+  h.clock.advance(16000)
+  finish(h, "b")
+  h.clock.advance(300)
+  assert.deepEqual(h.calls.moves, [{ id: "b", index: 3 }])
 })
 
-test("a subagent's permission lifts its parent's tab", () => {
+test("a TUI showing a different tab list, or a higher id, does not stop this one", () => {
   const h = harness({ options: SORT })
-  h.state.sessions.child = { id: "child", parentID: "b", time: { updated: 70 }, location: { directory: "/w" } }
-  h.state.permissions.child = 1
-  h.change()
+  h.state.store.tuis["0-elsewhere"] = { tab: "x", list: listKey(["x", "y"]), at: h.clock.now() }
+  h.state.store.tuis["z-other"] = { tab: "c", list: LIST, at: h.clock.now() }
+  finish(h, "b")
   h.clock.advance(300)
-  assert.deepEqual(h.order(), ["a", "c", "d", "b"])
+  assert.deepEqual(h.calls.moves, [{ id: "b", index: 3 }])
+})
+
+test("each TUI publishes its active tab, tab list, and heartbeat, and removes its entry on cleanup", () => {
+  const h = harness({ options: { activeTtlMs: 15000 } })
+  h.change()
+  assert.deepEqual(h.state.store.tuis.me, { tab: "a", list: LIST, at: h.clock.now(), owner: "me" })
+  const first = h.state.store.tuis.me.at
+  h.clock.advance(6000)
+  assert.ok(h.state.store.tuis.me.at > first, "heartbeat refreshed the entry")
+  h.controller.focus("c")
+  h.change()
+  assert.equal(h.state.store.tuis.me.tab, "c")
+  h.state.tabs.push({ sessionID: "e", title: "title-e", active: false, busy: false, attention: false })
+  h.change()
+  assert.equal(h.state.store.tuis.me.list, listKey(["a", "b", "c", "d", "e"]), "a new tab republishes the list at once")
+  h.controller.dispose()
+  assert.equal(h.state.store.tuis.me, undefined)
+})
+
+test("long-dead entries from other TUIs are pruned by the next write", () => {
+  const h = harness({ options: { activeTtlMs: 1000 } })
+  h.state.store.tuis.ghost = { tab: "c", at: h.clock.now() - 100000 }
+  h.state.store.tuis.fresh = { tab: "d", at: h.clock.now() }
+  h.change()
+  h.clock.advance(1000)
+  assert.equal(h.state.store.tuis.ghost, undefined)
 })
 
 // toast
@@ -728,13 +768,11 @@ test("a second tab that starts waiting tints the pane again after the first tint
 })
 
 test("another tab that only finished leaves the pane untinted, and the tab still ranks", () => {
-  const h = harness({ options: SORT, settled: true })
+  const h = harness({ settled: true })
   h.set("c", { unread: "activity" })
   h.change()
   assert.deepEqual(h.calls.sink, ["tint:clear"])
   assert.equal(h.controller.snapshot().entries.find((entry) => entry.sessionID === "c").kind, "completion")
-  h.clock.advance(5000)
-  assert.deepEqual(h.order().at(-1), "c", "completion still sorts the tab to the right")
   h.state.forms.b = 1
   h.change()
   assert.deepEqual(h.calls.sink.at(-1), "tint:elsewhere:opencode_question")
@@ -887,11 +925,10 @@ test("without tmux the plugin still sorts, toasts, and jumps", () => {
   })
   assert.equal(h.controller.sinkAvailable(), false)
   h.state.permissions.b = 1
-  h.change()
+  h.emit("permission.asked", { id: "p", sessionID: "b", action: "x", resources: [] })
   h.clock.advance(300)
   assert.equal(calls.length, 0)
   assert.deepEqual(h.order(), ["a", "c", "d", "b"])
-  h.emit("permission.asked", { id: "p", sessionID: "c", action: "x", resources: [] })
   assert.equal(h.calls.toasts.length, 1)
   h.command("attention.jump").run()
   assert.deepEqual(h.calls.focus, ["b"])

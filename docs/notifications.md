@@ -143,8 +143,8 @@ plugin decides which one alerts:
 3. Otherwise nobody does, until a TUI shows the session again.
 
 Each TUI records what it shows in OpenCode's shared plugin storage, under the
-same key that keeps the tab sorters in step. Records name the TUI process, so a
-plugin reload keeps them; a TUI that exits stops counting within
+same key that elects the one TUI allowed to move tabs. Records name the TUI
+process, so a plugin reload keeps them; a TUI that exits stops counting within
 `activeTtlMs` (15 s). The same rule filters the plugin's toasts and its
 elsewhere tint, so another pane's permission does not tint or toast yours. A
 session started by `opencode2 run` or in OpenChamber and never shown in a TUI
