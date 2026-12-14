@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.9.0](https://github.com/crag-h4k/dotfiles/compare/v1.8.0...v1.9.0) (2026-12-12)
+
+
+### Features
+
+* **openchamber:** use the shared dotfiles palette ([#182](https://github.com/crag-h4k/dotfiles/issues/182)) ([8f01514](https://github.com/crag-h4k/dotfiles/commit/8f01514990c9f5aa32e58b500264b9575aebf42e))
+* **opencode:** add YOLO session mode ([#168](https://github.com/crag-h4k/dotfiles/issues/168)) ([bd69222](https://github.com/crag-h4k/dotfiles/commit/bd69222cf42e45d29af6a42b46b0f7f737e8fad3))
+* **opencode:** share local sessions with OpenChamber ([#172](https://github.com/crag-h4k/dotfiles/issues/172)) ([bf4c7ec](https://github.com/crag-h4k/dotfiles/commit/bf4c7ec692a0f91fb65422d55b84cd379410ba23))
+* **openviking:** add rotate-root-key and start the service when a Copilot model is unavailable ([#176](https://github.com/crag-h4k/dotfiles/issues/176)) ([f2cde42](https://github.com/crag-h4k/dotfiles/commit/f2cde4253b5753f120b94db7e2917ace2c81881c))
+* **palettes:** add six themes and swatch previews to the picker ([#178](https://github.com/crag-h4k/dotfiles/issues/178)) ([7a13d09](https://github.com/crag-h4k/dotfiles/commit/7a13d091fe553ac95e825cc8375af8e83759b653))
+* **skills:** add dotfiles-compat skill for upstream release checks ([#170](https://github.com/crag-h4k/dotfiles/issues/170)) ([dbfa983](https://github.com/crag-h4k/dotfiles/commit/dbfa983ac036a2710a163cba0d1d2b48bb33d392))
+
+
+### Bug Fixes
+
+* **ghostty:** keep the quick-terminal hotkey working during Secure Input and at login ([#179](https://github.com/crag-h4k/dotfiles/issues/179)) ([a524e40](https://github.com/crag-h4k/dotfiles/commit/a524e40bdd16800de3c8eb781ad35b2c538d2f88))
+* **install:** ask once and retire SSH MCP ([#177](https://github.com/crag-h4k/dotfiles/issues/177)) ([dc27369](https://github.com/crag-h4k/dotfiles/commit/dc2736916fe3210fd46a29c69d92441a68d300a3))
+* **install:** cover post-bootstrap package resolution with the single approval ([#171](https://github.com/crag-h4k/dotfiles/issues/171)) ([4302de2](https://github.com/crag-h4k/dotfiles/commit/4302de2a0d46b031ad1e814af9a80701039b62dc))
+* **opencode:** alert the owning pane on a shared OpenCode server ([#174](https://github.com/crag-h4k/dotfiles/issues/174)) ([db02346](https://github.com/crag-h4k/dotfiles/commit/db023462ae7eb5efb7c50da2fca395a60ca1e100))
+* **opencode:** auto-approve YOLO asks without overriding denials ([#173](https://github.com/crag-h4k/dotfiles/issues/173)) ([672b31f](https://github.com/crag-h4k/dotfiles/commit/672b31f106520cc9260ab1970a7ae7a736319dc9))
+* **openviking:** guard 0.5.8 upgrades ([#175](https://github.com/crag-h4k/dotfiles/issues/175)) ([76a0bb6](https://github.com/crag-h4k/dotfiles/commit/76a0bb6c12a82b7cea912f7d9ebbefee98c533ad))
+
 ## [1.8.0](https://github.com/crag-h4k/dotfiles/compare/v1.7.1...v1.8.0) (2026-11-30)
 
 
