@@ -54,7 +54,7 @@ PILLBOX = {
 SIDEQUEST = {"package": SIDEQUEST_PIN, "options": {"focusKey": "<leader>p"}}
 
 ATTENTION_PATH = "./v2-plugins/attention-tabs"
-ATTENTION = {"package": ATTENTION_PATH, "options": {"sort": False, "jumpKey": "<leader>z"}}
+ATTENTION = {"package": ATTENTION_PATH, "options": {"jumpKey": "<leader>z"}}
 
 MANAGED_PLUGINS = [
     "-opencode.prompt.footer",
@@ -459,13 +459,12 @@ def attention_entries(plugins):
     return [p for p in plugins if (p.get("package") if isinstance(p, dict) else p) == ATTENTION_PATH]
 
 
-def test_attention_tabs_is_managed_by_its_path_with_sorting_seeded_off(script):
+def test_attention_tabs_is_managed_by_its_path_with_only_the_jump_key_seeded(script):
     plugins = merge(script, {})["plugins"]
     assert attention_entries(plugins) == [ATTENTION]
     assert plugins[-1] == ATTENTION
-    # Only these two are seeded; the rest keep their in-plugin defaults.
-    assert set(plugins[-1]["options"]) == {"sort", "jumpKey"}
-    assert plugins[-1]["options"]["sort"] is False
+    # order and the rest keep their in-plugin defaults, so activity order reaches every host.
+    assert set(plugins[-1]["options"]) == {"jumpKey"}
 
 
 @pytest.mark.parametrize("existing", [
@@ -480,14 +479,24 @@ def test_attention_tabs_converges_to_one_object_entry_and_is_idempotent(script, 
     entry = once["plugins"][1]
     assert entry["package"] == ATTENTION_PATH
     assert entry["options"]["jumpKey"] == "<leader>z"
-    assert entry["options"]["sort"] is (isinstance(existing, dict) and existing.get("options", {}).get("sort", False))
+    assert "sort" not in entry["options"]
     assert merge(script, once) == once
 
 
-def test_a_host_that_turns_sorting_on_keeps_it_and_its_other_options(script):
+@pytest.mark.parametrize("value", [False, True])
+def test_the_retired_sort_option_is_removed_only_from_attention_tabs(script, value):
+    local = {"package": "./v2-plugins/local/x", "options": {"sort": value}}
+    current = {"plugins": [local, {"package": ATTENTION_PATH, "options": {"sort": value, "toast": False}}]}
+    once = merge(script, current)
+    assert once["plugins"][0] == local
+    assert attention_entries(once["plugins"])[0]["options"] == {"toast": False, "jumpKey": "<leader>z"}
+    assert merge(script, once) == once
+
+
+def test_a_host_that_keeps_opencode_order_keeps_it_and_its_other_options(script):
     edited = {
         "package": ATTENTION_PATH,
-        "options": {"sort": True, "jumpKey": "<leader>g", "toast": False, "futureOption": 1},
+        "options": {"order": "default", "jumpKey": "<leader>g", "toast": False, "futureOption": 1},
         "futureField": "keep",
     }
     once = merge(script, {"plugins": [edited]})

@@ -408,9 +408,9 @@ apply/destroy. You still decide changes of scope and answer questions about the
 task. Switching back to Build restores Build's rules; other sessions and
 subagents keep their own modes.
 
-`<leader>t` opens the built-in session list. Native session tabs keep OpenCode's
-default ordering unless the attention-tabs `sort` option is on; see
-[OpenCode attention tabs](#opencode-attention-tabs).
+`<leader>t` opens the built-in session list. Session tabs follow activity order
+from the attention-tabs plugin; set its `order` option to `"default"` for
+OpenCode's own order. See [OpenCode attention tabs](#opencode-attention-tabs).
 
 `Home` and `<leader>f` move to the first message; the second works on keyboards
 without a Home key. `Ctrl+G`, OpenCode's default for that action, is no longer
@@ -494,8 +494,8 @@ the pane tint. It never moves a tab.
 | Completion | 2 | An `activity` unread marker |
 | Busy or idle | 0 | Nothing waiting on you |
 
-With `sort` on, tab order follows activity instead, newest furthest right. A tab
-moves to the right end when one of these arrives:
+Tab order follows activity instead, newest furthest right. A tab moves to the
+right end when one of these arrives:
 
 | Activity | Event |
 | --- | --- |
@@ -512,7 +512,7 @@ with no activity since the TUI started stays where you left it.
 
 | Surface | Behavior |
 | --- | --- |
-| Sorting | Off by default (`sort`). Moves a tab to the right end on activity, after a 300 ms trailing debounce. A burst moves each tab once, in the server's event order, and waits while a leader chord is pending. The tab in view moves too and keeps focus, because the TUI tracks it by session, not by position |
+| Activity order | On by default (`order`). Moves a tab to the right end on activity, after a 300 ms trailing debounce. A burst moves each tab once, in the server's event order, and waits while a leader chord is pending. The tab in view moves too and keeps focus, because the TUI tracks it by session, not by position |
 | Toast | A permission or question in another tab raises a toast. OpenCode adds its clickable Open action when that tab's root differs from the one on screen |
 | Banner | A clickable line above the prompt names the top-ranked other tab with a pending permission, question, or error. Unread completion markers do not leave a banner. Clicking it focuses that tab |
 | Jump | `attention.jump` (default `<leader>z`, `/attention-jump`, command palette) focuses the most urgent other tab. Repeat to step through the rest in rank order |
@@ -532,7 +532,7 @@ Set the options on the `./v2-plugins/attention-tabs` entry in `cli.json`:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `sort` | `false` | Move a tab to the right end on activity. Seeded off |
+| `order` | `"activity"` | `"activity"` moves a tab to the right end on activity. `"default"` keeps OpenCode's own order. Not seeded, so a host's choice survives |
 | `jumpKey` | `<leader>z` | Chord for `attention.jump`. `false` or `"none"` leaves it unbound. Seeded |
 | `toast` | `true` | Toast for another tab's permission or question |
 | `banner` | `true` | Banner above the prompt |
@@ -547,12 +547,13 @@ The tint runs only when `tmuxSink` is true, `$TMUX` and `$TMUX_PANE` are set, an
 keeps working. The command is started detached with its output ignored and is never
 awaited.
 
-Sorting ships off. An earlier sorter was disabled over a focus problem on macOS
-that no headless test reproduces. This one moves the tab in view, which the
-OpenCode source says keeps focus, but nobody has watched that on macOS yet. Turn
-`sort` on after you have watched a move on your own terminal. A click on the
-banner and the pane tint were confirmed with synthetic mouse events in isolated
-tmux; the real Ghostty click is a manual check.
+An earlier sorter was disabled over a focus problem on macOS that no headless
+test reproduces. Activity order moves the tab in view too; a hand check on macOS
+on 2026-12-14 kept focus on the moved tab. Earlier releases had a `sort` option
+for an urgency sort, seeded `false`. That sort is gone, and the `cli.json` merge
+removes the leftover key. A click on the banner and the pane tint were confirmed
+with synthetic mouse events in isolated tmux; the real Ghostty click is a manual
+check.
 
 The older `plugins/priority-tabs` experiment is gone. It sorted by view time, so
 every tab you visited moved, and that is the likely cause of its focus bug.

@@ -181,9 +181,9 @@ test("a missing real command is not available and does not throw", () => {
 
 // ---- options ------------------------------------------------------------------------------
 
-test("sorting ships off and the other defaults match the design", () => {
+test("activity order is on by default and the other defaults match the design", () => {
   assert.deepEqual(DEFAULTS, {
-    sort: false,
+    order: "activity",
     jumpKey: "<leader>z",
     toast: true,
     banner: true,
@@ -200,7 +200,7 @@ test("sorting ships off and the other defaults match the design", () => {
 
 test("options keep valid values and fall back to defaults for invalid ones", () => {
   const options = normalizeOptions({
-    sort: true,
+    order: "default",
     jumpKey: "<leader>g",
     toast: false,
     banner: false,
@@ -210,7 +210,7 @@ test("options keep valid values and fall back to defaults for invalid ones", () 
     activeTtlMs: 4000,
     debugLog: "/x/log",
   })
-  assert.equal(options.sort, true)
+  assert.equal(options.order, "default")
   assert.equal(options.jumpKey, "<leader>g")
   assert.equal(options.toast, false)
   assert.equal(options.banner, false)
@@ -218,7 +218,7 @@ test("options keep valid values and fall back to defaults for invalid ones", () 
   assert.equal(options.notifierCommand, "/x/notify")
   assert.equal(options.debounceMs, 50)
   assert.equal(options.activeTtlMs, 4000)
-  const bad = normalizeOptions({ sort: "yes", debounceMs: -5, activeTtlMs: "soon", jumpKey: 4, toast: "no", notifierCommand: 9 })
+  const bad = normalizeOptions({ order: "manual", debounceMs: -5, activeTtlMs: "soon", jumpKey: 4, toast: "no", notifierCommand: 9 })
   assert.deepEqual(bad, DEFAULTS)
   assert.equal(normalizeOptions({ jumpKey: false }).jumpKey, false)
   assert.equal(normalizeOptions({ jumpKey: "none" }).jumpKey, false)
@@ -391,11 +391,12 @@ function harness({ options = {}, tabs = ["a", "b", "c", "d"], active = "a", rout
   }
 }
 
-const SORT = { sort: true }
+const SORT = { order: "activity" }
+const DEFAULT_ORDER = { order: "default" }
 const finish = (h, sessionID, created) => h.emit("session.execution.succeeded", { sessionID }, created)
 
-test("sorting is off by default: activity moves no tab", () => {
-  const h = harness()
+test("order \"default\" leaves OpenCode's tab order alone: activity moves no tab", () => {
+  const h = harness({ options: DEFAULT_ORDER })
   finish(h, "b")
   h.emit("permission.asked", { id: "p", sessionID: "c", action: "x", resources: [] })
   h.clock.advance(5000)
@@ -403,8 +404,8 @@ test("sorting is off by default: activity moves no tab", () => {
   assert.deepEqual(h.order(), ["a", "b", "c", "d"])
 })
 
-test("with sorting on, a finished turn moves its tab to the right end after the debounce, not before", () => {
-  const h = harness({ options: SORT })
+test("by default a finished turn moves its tab to the right end after the debounce, not before", () => {
+  const h = harness()
   finish(h, "b")
   h.clock.advance(299)
   assert.deepEqual(h.calls.moves, [])
@@ -492,7 +493,7 @@ test("a tab already at the end, or with no open tab, does not move", () => {
 })
 
 test("the debounce option sets the wait", () => {
-  const h = harness({ options: { sort: true, debounceMs: 50 } })
+  const h = harness({ options: { debounceMs: 50 } })
   finish(h, "b")
   h.clock.advance(49)
   assert.deepEqual(h.calls.moves, [])
@@ -531,11 +532,11 @@ test("attention.sort.pause drops activity while paused, and nothing replays on r
   assert.equal(h.calls.toasts.length, 2)
 })
 
-test("pausing says so when sorting is off in the options", () => {
-  const h = harness()
+test("pausing says so when the order option is \"default\"", () => {
+  const h = harness({ options: DEFAULT_ORDER })
   h.command("attention.sort.pause").run()
   assert.equal(h.controller.isPaused(), false)
-  assert.match(h.calls.toasts.at(-1).message, /off/i)
+  assert.match(h.calls.toasts.at(-1).message, /order option/)
 })
 
 // one mover per shared tab list
@@ -543,7 +544,7 @@ test("pausing says so when sorting is off in the options", () => {
 const LIST = listKey(["a", "b", "c", "d"])
 
 test("another live TUI on the same tab list with a lower id moves the tabs, so this one does not", () => {
-  const h = harness({ options: { sort: true, activeTtlMs: 15000 } })
+  const h = harness({ options: { activeTtlMs: 15000 } })
   h.state.store.tuis["0-other"] = { tab: "c", list: LIST, at: h.clock.now() }
   finish(h, "b")
   h.clock.advance(300)
@@ -565,7 +566,7 @@ test("a TUI showing a different tab list, or a higher id, does not stop this one
 })
 
 test("each TUI publishes its active tab, tab list, and heartbeat, and removes its entry on cleanup", () => {
-  const h = harness({ options: { sort: true, activeTtlMs: 15000 } })
+  const h = harness({ options: { activeTtlMs: 15000 } })
   h.change()
   assert.deepEqual(h.state.store.tuis.me, { tab: "a", list: LIST, at: h.clock.now(), owner: "me" })
   const first = h.state.store.tuis.me.at
@@ -582,7 +583,7 @@ test("each TUI publishes its active tab, tab list, and heartbeat, and removes it
 })
 
 test("long-dead entries from other TUIs are pruned by the next write", () => {
-  const h = harness({ options: { sort: true, activeTtlMs: 1000 } })
+  const h = harness({ options: { activeTtlMs: 1000 } })
   h.state.store.tuis.ghost = { tab: "c", at: h.clock.now() - 100000 }
   h.state.store.tuis.fresh = { tab: "d", at: h.clock.now() }
   h.change()

@@ -54,9 +54,10 @@
 # Sidequest uses the same server/TUI package pin. Its focusKey option is a leader
 # chord that no native binding uses; it is seeded without replacing local choices.
 # ./v2-plugins/attention-tabs is a local plugin in the object form, matched by its
-# path like any local entry. Its options are SEEDED per leaf: sort (off) and
-# jumpKey. The other options (toast, banner, tmuxSink, terminalTint, notifierCommand,
-# debounceMs, activeTtlMs) keep their in-plugin defaults so a later default reaches every host.
+# path like any local entry. Only its jumpKey option is SEEDED. The other options
+# (order, toast, banner, tmuxSink, terminalTint, notifierCommand, debounceMs,
+# activeTtlMs) keep their in-plugin defaults so a later default reaches every host.
+# The merge drops the retired sort option (see RETIRED_OPTIONS).
 #
 # ~/.config/opencode/cli.override.json is separate and wins at runtime: the
 # opencode2 wrapper exports it as OPENCODE_CLI_CONFIG_CONTENT. Nested objects
@@ -93,10 +94,9 @@ PILLBOX_OPTIONS = {
     },
 }
 
-# attention-tabs ships with sorting (activity order) off until moving the tab in
-# view is checked by hand on macOS; both options are seeded per leaf, so a host
-# that turns sorting on keeps it.
-ATTENTION_TABS_OPTIONS = {"sort": False, "jumpKey": "<leader>z"}
+# attention-tabs orders tabs by activity unless a host sets order to "default".
+# order is the plugin's own default, not seeded, so that choice survives.
+ATTENTION_TABS_OPTIONS = {"jumpKey": "<leader>z"}
 
 MANAGED_PLUGINS = (
     "-opencode.prompt.footer",
@@ -113,6 +113,9 @@ RETIRED_PLUGINS = (
     "./v2-plugins/statusline",
 )
 NPM_SPEC = re.compile(r"(@[a-z0-9._-]+/[a-z0-9._-]+|[a-z0-9._-]+)@[^/\s]+")
+# Options a managed plugin no longer reads, removed from its entry. attention-tabs'
+# sort named an urgency sort that is gone; earlier applies seeded it false.
+RETIRED_OPTIONS = {"./v2-plugins/attention-tabs": ("sort",)}
 # Option paths re-asserted from the managed entry on every apply.
 OWNED_OPTIONS = (("pills", "tier", "ramp"),)
 
@@ -231,6 +234,10 @@ def pin(entry, managed):
         own(entry.get("options"), managed.get("options"))
     else:
         entry["package"] = managed
+    options = entry.get("options")
+    if isinstance(options, dict):
+        for key in RETIRED_OPTIONS.get(plugin_key(entry), ()):
+            options.pop(key, None)
     return entry
 
 

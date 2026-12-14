@@ -21,8 +21,12 @@ import {
 } from "./rank.mjs"
 import { createSink, createTerminalSink } from "./sink.mjs"
 
+// order: "activity" moves a tab to the right end on activity; "default" leaves
+// OpenCode's own order alone.
+export const ORDERS = Object.freeze(["activity", "default"])
+
 export const DEFAULTS = Object.freeze({
-  sort: false,
+  order: "activity",
   jumpKey: "<leader>z",
   toast: true,
   banner: true,
@@ -57,7 +61,7 @@ export function normalizeOptions(raw) {
   if (options.jumpKey === false || options.jumpKey === "" || options.jumpKey === "none") jumpKey = false
   else if (typeof options.jumpKey === "string") jumpKey = options.jumpKey
   return {
-    sort: flag(options.sort, DEFAULTS.sort),
+    order: ORDERS.includes(options.order) ? options.order : DEFAULTS.order,
     jumpKey,
     toast: flag(options.toast, DEFAULTS.toast),
     banner: flag(options.banner, DEFAULTS.banner),
@@ -77,6 +81,7 @@ const clip = (value, max) => (value.length > max ? `${value.slice(0, max - 1)}â€
 
 export function createController(ctx, rawOptions, deps = {}) {
   const options = normalizeOptions(rawOptions)
+  const sorting = options.order === "activity"
   const now = deps.now ?? (() => Date.now())
   const timers = deps.timers ?? { setTimeout, clearTimeout, setInterval, clearInterval }
   const untrack = deps.untrack ?? ((fn) => fn())
@@ -275,7 +280,7 @@ export function createController(ctx, rawOptions, deps = {}) {
   }
 
   function scheduleSort() {
-    if (!options.sort || disposed) return
+    if (!sorting || disposed) return
     if (sortTimer !== undefined) timers.clearTimeout(sortTimer)
     sortTimer = timers.setTimeout(runSort, options.debounceMs)
   }
@@ -286,7 +291,7 @@ export function createController(ctx, rawOptions, deps = {}) {
 
   function runSort() {
     sortTimer = undefined
-    if (disposed || !options.sort) return
+    if (disposed || !sorting) return
     if (paused) {
       pending.clear()
       return
@@ -302,7 +307,7 @@ export function createController(ctx, rawOptions, deps = {}) {
   // a permission or a question. Viewing a tab is not activity. The event's server
   // time orders a batch, so every TUI would order it the same way.
   function promote(sessionID, event) {
-    if (!options.sort || paused || disposed || !sessionID) return
+    if (!sorting || paused || disposed || !sessionID) return
     const id = ctx.data.session.root(sessionID) ?? sessionID
     if (!untrack(() => ctx.ui.tabs.list()).some((tab) => tab.sessionID === id)) return
     const at = Number.isFinite(event?.created) ? event.created : now()
@@ -370,13 +375,13 @@ export function createController(ctx, rawOptions, deps = {}) {
   }
 
   function togglePause() {
-    if (!options.sort) {
-      ctx.ui.toast.show({ message: "Tab sorting is off. Set the sort option to true to use it.", variant: "info" })
+    if (!sorting) {
+      ctx.ui.toast.show({ message: 'Tabs keep OpenCode\'s order. Set the order option to "activity" to sort them.', variant: "info" })
       return
     }
     paused = !paused
     if (paused) pending.clear()
-    ctx.ui.toast.show({ message: paused ? "Tab sorting paused" : "Tab sorting resumed", variant: "info" })
+    ctx.ui.toast.show({ message: paused ? "Activity tab order paused" : "Activity tab order resumed", variant: "info" })
   }
 
   function commands() {
@@ -394,7 +399,7 @@ export function createController(ctx, rawOptions, deps = {}) {
       },
       {
         id: PAUSE,
-        title: "Pause or resume tab sorting",
+        title: "Pause or resume activity tab order",
         group: "Tabs",
         palette: true,
         slash: { name: "attention-sort" },
