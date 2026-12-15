@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -65,6 +66,8 @@ def load_cli():
     loader = importlib.machinery.SourceFileLoader("prose_check", str(CLI))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
+    # dataclasses resolves string annotations through sys.modules (Python 3.12).
+    sys.modules[loader.name] = module
     loader.exec_module(module)
     return module
 
