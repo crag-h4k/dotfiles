@@ -355,9 +355,19 @@ prose-check --calibrate messages.jsonl
 
 Inputs are `.md` and `.txt` files (one document each) or JSONL with a `text`
 field (one document per line). It needs at least 1,000 words. The baseline goes to
-`~/.config/prose-check/voice.json` (or `--voice-file`, or `$PROSE_CHECK_VOICE`)
-and keeps numbers, not your text: for each measure, the median and the median
-absolute deviation across windows of about 200 words.
+`~/.config/prose-check/voice.json`, or to `voice-<profile>.json` beside it when you
+pass `-p`, so chat and email habits stay apart:
+
+```sh
+prose-check --calibrate -p chat ~/.config/prose-check/corpus/slack.jsonl
+prose-check --calibrate -p draft ~/.config/prose-check/corpus/email.jsonl
+```
+
+A check uses `voice-<profile>.json` when it exists, then `voice.json`, and
+`--voice-file` overrides both. `$PROSE_CHECK_VOICE` moves `voice.json`; the
+per-profile files are read from the same directory. Each baseline keeps numbers,
+not your text: for each measure, the median and the median absolute deviation
+across windows of about 200 words.
 
 The measures cover length, pacing, and tone: median and 90th-percentile sentence
 length, the share of fragments (4 words or fewer) and of sentences over 25 words,

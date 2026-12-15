@@ -705,6 +705,20 @@ def backend_context(args, report):
     return {"phrases": phrases, "allow": allow, "vale": vale, "voice": voice}
 
 
+def voice_path(args):
+    """An explicit --voice-file wins; otherwise voice-<profile>.json, then voice.json.
+
+    Calibration writes the per-profile file only when -p is given, so one
+    baseline per register (chat from Slack, draft from email) stays separate.
+    """
+    if args.voice_file:
+        return args.voice_file.expanduser()
+    per_profile = VOICE.parent / f"voice-{args.profile or 'doc'}.json"
+    if args.calibrate:
+        return per_profile if args.profile else VOICE
+    return per_profile if per_profile.is_file() else VOICE
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="prose-check",
@@ -712,8 +726,9 @@ def main(argv=None):
                     "scanner, Vale with ai-tells, house rules, and drift from your own voice. "
                     "Exit 1 on any high finding.")
     parser.add_argument("paths", nargs="+", help="files or directories; - reads stdin")
-    parser.add_argument("-p", "--profile", choices=PROFILES, default="doc",
-                        help="doc (default), draft (message to send), or chat (no lint)")
+    parser.add_argument("-p", "--profile", choices=PROFILES, default=None,
+                        help="doc (default), draft (message to send), or chat (no lint); with "
+                             "--calibrate, writes the voice-<profile>.json baseline")
     parser.add_argument("--severity", choices=SEVERITIES, default="medium",
                         help="lowest severity to report (default: medium)")
     parser.add_argument("--allow", action="append", default=[], metavar="RULE",
@@ -727,11 +742,14 @@ def main(argv=None):
                              ".jsonl with a text field) instead of checking them")
     parser.add_argument("--voice", action="store_true", help="check voice drift in any profile")
     parser.add_argument("--no-voice", action="store_true", help="skip voice drift checks")
-    parser.add_argument("--voice-file", type=Path, default=VOICE,
-                        help=f"voice baseline to write or read (default: {VOICE})")
+    parser.add_argument("--voice-file", type=Path, default=None,
+                        help=f"voice baseline to write or read (default: voice-<profile>.json, "
+                             f"then voice.json, in {VOICE.parent})")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     args = parser.parse_args(argv)
-    args.voice_file = args.voice_file.expanduser()
+    args.voice_file = voice_path(args)
+    calibrate_profile = args.profile
+    args.profile = args.profile or "doc"
 
     report = Report()
     if args.calibrate:
@@ -741,7 +759,8 @@ def main(argv=None):
         if not baseline:
             return 1
         features = baseline["features"]
-        print(f"prose-check: wrote {args.voice_file} from {baseline['documents']} documents, "
+        target = f"the {calibrate_profile} baseline " if calibrate_profile else ""
+        print(f"prose-check: wrote {target}{args.voice_file} from {baseline['documents']} documents, "
               f"{baseline['words']} words: median sentence {features['sentence_median']['median']:g} "
               f"words, 95% at or under {baseline['sentence_cap']}, "
               f"{features['fragment_pct']['median']:g}% fragments")

@@ -301,13 +301,29 @@ class ProseCheckTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("vale not found; ai-tells rules skipped", report["notes"])
 
-    def calibrate(self, documents):
+    def calibrate(self, documents, *extra):
         corpus = self.root / "corpus.jsonl"
         corpus.write_text("".join(json.dumps({"text": text}) + "\n" for text in documents), encoding="utf-8")
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
-            code = self.cli.main(["--calibrate", str(corpus)])
+            code = self.cli.main(["--calibrate", str(corpus), *extra])
         return code
+
+    def test_each_register_gets_its_own_baseline(self):
+        self.assertEqual(self.calibrate([SHORT_SENTENCES] * 60, "-p", "chat"), 0)
+        chat = self.root / "voice-chat.json"
+        self.assertTrue(chat.is_file())
+        self.assertFalse(self.cli.VOICE.exists())
+        long_sentence = ("We have taken the opportunity to review the configuration of every account in the "
+                         "organization and we believe the change will improve the posture considerably. ")
+        path = self.write("register.md", long_sentence)
+        _, as_chat = self.run_cli(str(path), "--profile", "chat")
+        _, as_draft = self.run_cli(str(path), "--no-lint", "--profile", "draft")
+        self.assertIn("voice-long-sentence", {f["rule"] for f in as_chat["findings"]})
+        self.assertFalse(any(f["source"] == "voice" for f in as_draft["findings"]))
+        self.calibrate([SHORT_SENTENCES] * 60)
+        _, fallback = self.run_cli(str(path), "--no-lint", "--profile", "draft")
+        self.assertIn("voice-long-sentence", {f["rule"] for f in fallback["findings"]})
 
     def test_calibrate_writes_a_baseline_without_copying_text(self):
         self.assertEqual(self.calibrate([SHORT_SENTENCES] * 60), 0)
