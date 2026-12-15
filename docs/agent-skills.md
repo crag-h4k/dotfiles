@@ -289,7 +289,7 @@ prose-check -p draft ~/agents/drafts/reply-2026-12-15.md
 pbpaste | prose-check -p chat -
 ```
 
-One run combines three sources:
+One run combines up to five sources:
 
 - `markdownlint-cli2`, for `.md` files. It uses the repository's config when the
   Git root has one, otherwise `~/.markdownlint.yaml`, or `--lint-config`. A config
@@ -298,22 +298,81 @@ One run combines three sources:
 - The pinned `unslop-text` scanner, run unchanged. Its findings appear as
   `unslop/<rule>`. It owns em dashes; when it is missing, prose-check falls back
   to its own dash rules.
+- [Vale](https://github.com/vale-cli/vale) with an allowlist of the pinned
+  [ai-tells](https://github.com/tbhb/vale-ai-tells) rules, when `vale` is on
+  `PATH`. Findings appear as `vale/ai-tells.<Rule>` at medium severity, so they
+  advise and never fail a run.
 - House rules the scanner leaves out: unspaced en dashes, `--` asides, AI
   attribution footers, `Decided:` callouts, pipes in drafts and chat, and
-  hard-wrapped draft paragraphs. Nine rules adapt detectable Humanizer patterns:
-  stacked qualifiers, vague associations, trailing `-ing` clauses, unnamed
-  authorities, "serves as" for "is", curly quotes, a heading echoed by a one-line
-  paragraph, repeated sentence openers, and docs that describe the old version.
+  hard-wrapped draft paragraphs. Rules adapted from Humanizer catch stacked
+  qualifiers, vague associations, trailing `-ing` clauses, unnamed authorities,
+  "serves as" for "is", curly quotes, a heading echoed by a one-line paragraph,
+  repeated sentence openers, and docs that describe the old version.
+- Drift from your own voice, when you have built a baseline (see below).
 
 Profiles change the rules. `doc` is the default. `draft` is a message to send: it
-also checks pipes and hard wraps, scans `text` and `markdown` fences (where drafts
-keep the paste-ready body), and skips markdownlint's line-length and bare-URL
-rules. `chat` checks pipes and skips the linter.
+also checks pipes, hard wraps, and voice drift, scans `text` and `markdown` fences
+(where drafts keep the paste-ready body), and skips markdownlint's line-length and
+bare-URL rules. `chat` checks pipes and voice drift and skips the linter.
 
 It prints `file:line: severity rule: message [match]`, or JSON with `--json`.
 `--severity` sets the floor (default `medium`); `--allow RULE` drops a rule for
-one run. A line containing `prose-check-ignore` or `unslop-ignore` is skipped. The
-exit status is 1 when a high finding or an error remains, otherwise 0.
+one run (`PseudoCleft` matches `vale/ai-tells.PseudoCleft`). `--no-lint`,
+`--no-unslop`, `--no-vale`, and `--no-voice` skip one source. A line containing
+`prose-check-ignore` or `unslop-ignore` is skipped. The exit status is 1 when a
+high finding or an error remains, otherwise 0.
+
+#### Vale and ai-tells
+
+Apply installs the ai-tells v1.37.0 rules from their release archive at a fixed
+checksum, with the package's MIT license beside them, under
+`~/.local/share/dotfiles/prose-check/`. The managed `vale.ini` there enables 58
+of the 137 rules by name, so a future package update cannot switch a rule on
+unreviewed. Run against 164 local drafts, plans, and docs, the full set reported
+1,528 hits in 140 files; the allowlist reports 147 in 69. The file's header lists
+each rule left out and why: the unslop scanner or a house rule already reports
+it, it fights the maintainer's voice (fragments, short sentences, plain negation,
+semicolons), or it reads literal technical wording such as "the role owns the
+bucket" as a metaphor.
+
+The package plan installs Vale for any AI sub-feature with an install flag:
+Homebrew on macOS, the upstream release on Debian (Trixie does not package it),
+checked against the release checksums before it replaces `~/.local/bin/vale`. The
+hook-only Claude and Codex choices have no install flag, so a host with only
+those gets prose-check without Vale, and prose-check notes the skip.
+`$PROSE_CHECK_VALE_CONFIG` points prose-check at a different Vale config.
+
+#### Voice baseline
+
+A baseline records how you write, so prose-check can say when a draft doesn't
+sound like you. Build it from text you typed yourself; text a model drafted
+teaches it the model's habits instead.
+
+```sh
+prose-check --calibrate ~/writing/
+prose-check --calibrate messages.jsonl
+```
+
+Inputs are `.md` and `.txt` files (one document each) or JSONL with a `text`
+field (one document per line). It needs at least 1,000 words. The baseline goes to
+`~/.config/prose-check/voice.json` (or `--voice-file`, or `$PROSE_CHECK_VOICE`)
+and keeps numbers, not your text: for each measure, the median and the median
+absolute deviation across windows of about 200 words.
+
+The measures cover length, pacing, and tone: median and 90th-percentile sentence
+length, the share of fragments (4 words or fewer) and of sentences over 25 words,
+first-sentence length, sentences per paragraph, and contractions, hedges,
+intensifiers, and exclamation marks per 100 words. A corpus of mostly
+one-paragraph texts leaves paragraph length out.
+
+`draft` and `chat` runs check voice automatically; `--voice` adds it to any
+profile. Every sentence longer than 95% of yours is reported. Texts of 75 words or
+more also get each measure compared with your usual range, for example
+`median sentence length: 17 words here, yours 8.5 words (usual 2.9 to 14.1)`. Short
+texts are too noisy for that comparison. Voice findings are medium severity: they
+describe a difference and never fail a run.
+
+#### Personal rules
 
 Personal phrase rules live outside the repository in
 `~/.config/prose-check/config.toml` (or `$PROSE_CHECK_CONFIG`):
@@ -375,6 +434,12 @@ prose-check's nine Humanizer-derived rules adapt patterns 7, 9, 14, 15, 17, 18,
 MIT licensed. The script header carries the copyright line and a link to that
 license; no Humanizer file is installed.
 
+The ai-tells rules (MIT, Tony Burns) come from the
+[v1.37.0 release archive](https://github.com/tbhb/vale-ai-tells/releases/tag/v1.37.0)
+at SHA-256 `f8d1e981abbfbac1aa092d1623a1ac9bc935f0b15e8071e7a072915abddf0570`.
+The archive has no license file, so its `LICENSE` is fetched separately from
+commit `dd60c5dc0d5432f71b0113fe2003fb06d069a71f`, the commit that tag points to.
+
 ### Update audit
 
 1. Resolve the proposed public tag to a full commit.
@@ -394,9 +459,11 @@ registry tag, marketplace cache, or installer.
 - Skill behavior is instruction-only. No server, CLI plugin, prompt hook,
   telemetry, model side call, or network client is installed.
 - `prose-check` is the one executable. It reads the named files, runs the pinned
-  unslop scanner with `python3` and `markdownlint-cli2` when installed, and makes
-  no network calls. It writes only to a private temporary directory, and restores
-  any file a markdownlint `fix` setting changed.
+  unslop scanner with `python3`, and runs `markdownlint-cli2` and `vale` when
+  installed. It makes no network calls. It writes only to a private temporary
+  directory and, with `--calibrate`, to the voice baseline, which holds numbers
+  and file paths, not text. It restores any file a markdownlint `fix` setting
+  changed.
 - The upstream scanners are non-executable files. A host agent must choose to
   run them through its normal permission flow.
 - No skill pre-approves shell or network tools.
@@ -407,7 +474,8 @@ registry tag, marketplace cache, or installer.
   secret-shaped values instead of writing them.
 - Upstream asset downloads happen through chezmoi during external
   materialization. It accepts bytes only from the exact public unslop commit
-  path and verifies every file before writing it. First-party maintenance uses
+  path and the pinned ai-tells release and commit, and verifies every file before
+  writing it. First-party maintenance uses
   the host agent's normal tool permissions for the requested task.
 
 ## Validation

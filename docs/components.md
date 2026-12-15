@@ -181,9 +181,11 @@ both roots, but both paths resolve to the same entries and one effective ID per
 skill.
 
 `prose-check` reports prose problems and never edits: markdownlint, the unslop
-scanner, and house rules in one run. Humanizer is retired, and apply removes its
-old files. OpenCode also receives prompt-only `/dotfiles`, `/handoff`, and
-`/unslop` commands. See
+scanner, Vale with the ai-tells rules, house rules, and drift from your own
+voice in one run. The AI sub-features with an install flag also plan Vale:
+Homebrew on macOS, the checksum-verified upstream release on Debian. Humanizer is
+retired, and apply removes its old files. OpenCode also receives prompt-only
+`/dotfiles`, `/handoff`, and `/unslop` commands. See
 [Cross-harness agent skills](agent-skills.md) for pins, licenses, invocation,
 update audit, and threat boundaries, and [Agent guidance](agent-guidance.md)
 for the maintenance workflow.

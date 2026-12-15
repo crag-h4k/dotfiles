@@ -128,6 +128,7 @@ Library/Application Support
 .config/opencode/commands/dotfiles.md
 .config/opencode/commands/unslop.md
 .local/bin/prose-check
+.local/share/dotfiles/prose-check
 {{ end -}}
 {{ if not (dig "components" "ai" "openviking" false .) -}}
 .local/bin/openvikingctl

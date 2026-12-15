@@ -194,7 +194,7 @@ repos:
         entry: python3 -m unittest tests/test_prose_check.py
         language: system
         pass_filenames: false
-        files: ^(home/dot_local/bin/executable_prose-check|tests/test_prose_check\.py)$
+        files: ^(home/dot_local/(bin/executable_prose-check|share/dotfiles/prose-check/.*)|tests/test_prose_check\.py)$
 
       - id: luacheck
         name: luacheck

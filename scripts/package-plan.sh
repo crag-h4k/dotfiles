@@ -409,6 +409,7 @@ _build() {
                 _add brew-formula jq "Homebrew core"
                 _add brew-formula python3 "Homebrew core"
             fi
+            writing_tools_selected && _add brew-formula vale "Homebrew core"
             [[ "$INSTALL_TERMINAL_GHOSTTY" == true ]] && _add brew-cask ghostty "Homebrew cask"
             [[ "$INSTALL_TERMINAL_ITERM2" == true ]] && _add brew-cask iterm2 "Homebrew cask"
             _add brew-formula pre-commit "Legacy hook runner removal" pre-commit remove
@@ -460,6 +461,8 @@ _build() {
                 _add apt jq "Debian apt repository"
                 _add apt python3 "Debian apt repository"
             fi
+            # Trixie does not package Vale; prose-check uses the upstream release.
+            writing_tools_selected && _add github-release vale "https://github.com/vale-cli/vale/releases" vale
             # ghostty is not in Debian main and is no longer auto-installed on
             # Debian (see docs/components.md). The managed config still applies;
             # the binary is a documented manual install.

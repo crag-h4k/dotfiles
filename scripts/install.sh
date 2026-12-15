@@ -253,6 +253,7 @@ main() {
                     package_action_try github-release tenv "tenv latest release" install_tenv_debian || true
                 fi
                 [[ "$INSTALL_NOTIFY" == true ]] && { package_action_try github-release yq "yq latest release" install_yq_debian update || true; }
+                writing_tools_selected && { package_action_try github-release vale "Vale latest release" install_vale_debian || true; }
                 [[ "$INSTALL_TERMINAL_GHOSTTY" == true ]] &&
                     package_skip "Ghostty has no managed Debian package; update the app manually"
                 ;;

@@ -165,6 +165,19 @@ EXPECTED_GATED_TARGETS = {
     ".config/opencode/commands/pr-watch.md",
     ".config/opencode/commands/worktree.md",
     ".local/bin/prose-check",
+    ".local/share/dotfiles/prose-check",
+}
+PROSE_CHECK_EXTERNALS = {
+    ".local/share/dotfiles/prose-check/styles": (
+        "archive",
+        "https://github.com/tbhb/vale-ai-tells/releases/download/v1.37.0/ai-tells.zip",
+        "f8d1e981abbfbac1aa092d1623a1ac9bc935f0b15e8071e7a072915abddf0570",
+    ),
+    ".local/share/dotfiles/prose-check/LICENSE-ai-tells": (
+        "file",
+        "https://raw.githubusercontent.com/tbhb/vale-ai-tells/dd60c5dc0d5432f71b0113fe2003fb06d069a71f/LICENSE",
+        "adf519814a60378fc45fedaa358c6598cde3621154945180569784c79365d4ed",
+    ),
 }
 OPENVIKING_EXTERNALS = {
     ".local/share/agent-skills/openviking-memory/SKILL.md": (
@@ -397,6 +410,22 @@ def validate_external_contract(root: Path) -> list[str]:
                 errors.append(f"{target}: external must be non-executable")
             if "refreshPeriod" in spec or "urls" in spec:
                 errors.append(f"{target}: external must not have mutable refresh or fallback URLs")
+        prose_check = {key: value for key, value in rendered.items()
+                       if key.startswith(".local/share/dotfiles/prose-check/")}
+        if set(prose_check) != set(PROSE_CHECK_EXTERNALS):
+            errors.append(f"AI feature {feature} rendered an unexpected prose-check external set")
+            continue
+        for target, (kind, expected_url, expected_sha256) in PROSE_CHECK_EXTERNALS.items():
+            spec = prose_check[target]
+            if spec.get("type") != kind or spec.get("url") != expected_url:
+                errors.append(f"{target}: external does not match its audited immutable pin")
+            if spec.get("checksum", {}).get("sha256") != expected_sha256:
+                errors.append(f"{target}: SHA-256 does not match its audited value")
+            if "refreshPeriod" in spec or "urls" in spec:
+                errors.append(f"{target}: external must not have mutable refresh or fallback URLs")
+    leaked_prose = sorted(key for key in disabled if key.startswith(".local/share/dotfiles/prose-check/"))
+    if leaked_prose:
+        errors.append(f"disabled AI rendered prose-check externals: {', '.join(leaked_prose)}")
     return errors
 
 

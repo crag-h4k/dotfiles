@@ -18,7 +18,12 @@ Each fetched file has its own SHA-256 in
 `home/.chezmoiexternal.toml`. The `prose-check` CLI beside these skills adapts
 nine detectable patterns from `blader/humanizer` v3.0.0, commit
 `9862685f575c65a8247f90369951df1b3416e3d6` (MIT, copyright 2025 Siqi Chen); its
-header carries that notice and no Humanizer file is installed. `handoff`,
+header carries that notice and no Humanizer file is installed. Its Vale backend
+uses the `tbhb/vale-ai-tells` v1.37.0 rules (MIT, copyright 2025-2026 Tony Burns)
+from the release archive at SHA-256
+`f8d1e981abbfbac1aa092d1623a1ac9bc935f0b15e8071e7a072915abddf0570`, with the
+license from commit `dd60c5dc0d5432f71b0113fe2003fb06d069a71f` beside them under
+`~/.local/share/dotfiles/prose-check/`. `handoff`,
 `chezmoi-dotfiles`, and `dotfiles-compat` are authored
 in this repository and have no upstream pin. The maintenance skill adapts earlier
 private guidance to current public repository behavior. Its decisions reference

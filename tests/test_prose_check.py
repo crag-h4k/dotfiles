@@ -50,6 +50,16 @@ REPORTING_LINTER = textwrap.dedent('''\
     exit 1
 ''')
 
+STUB_VALE = textwrap.dedent('''\
+    #!/bin/sh
+    for last; do :; done
+    case "$last" in *broken*) echo "E100 config error" >&2; exit 2 ;; esac
+    printf '{"%s":[{"Check":"ai-tells.PseudoCleft","Message":"AI pseudo-cleft","Severity":"error","Line":2,"Match":"What I found"}]}\\n' "$last"
+''')
+
+SHORT_SENTENCES = ("Ship it. Check the logs first. Push the branch when tests pass. "
+                   "Open the PR on my behalf. Done. What's next? Merge it after review.")
+
 
 def load_cli():
     loader = importlib.machinery.SourceFileLoader("prose_check", str(CLI))
@@ -71,6 +81,8 @@ class ProseCheckTest(unittest.TestCase):
         self.cli.HOME = self.home
         self.cli.UNSLOP = self.root / "missing-scanner.py"
         self.cli.CONFIG = self.root / "missing-config.toml"
+        self.cli.VOICE = self.root / "voice.json"
+        self.cli.VALE_CONFIG = self.root / "vale.ini"
         self.env = patch.dict(os.environ, {"PATH": f"{self.bin}{os.pathsep}/usr/bin:/bin"})
         self.env.start()
 
@@ -262,6 +274,73 @@ class ProseCheckTest(unittest.TestCase):
         code, report = self.run_cli(str(path))
         self.assertEqual(code, 0)
         self.assertIn("markdownlint-cli2 not found; lint skipped", report["notes"])
+
+    def test_vale_findings_merge_as_advisory(self):
+        self.install("vale", STUB_VALE)
+        self.write("vale.ini", "StylesPath = styles\n")
+        path = self.write("vale.md", "# Notes\n\nWhat I found was a gap.\n")
+        code, report = self.run_cli(str(path), "--no-lint")
+        self.assertEqual(code, 0)
+        self.assertEqual({(f["line"], f["rule"], f["sev"]) for f in report["findings"]},
+                         {(2, "vale/ai-tells.PseudoCleft", "medium")})
+        _, allowed = self.run_cli(str(path), "--no-lint", "--allow", "PseudoCleft")
+        self.assertEqual(allowed["findings"], [])
+
+    def test_vale_failure_is_an_error_and_absence_is_a_note(self):
+        self.install("vale", STUB_VALE)
+        self.write("vale.ini", "StylesPath = styles\n")
+        broken = self.write("broken.md", "Text.\n")
+        code, report = self.run_cli(str(broken), "--no-lint")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("vale exited 2" in error for error in report["errors"]))
+        (self.bin / "vale").unlink()
+        code, report = self.run_cli(str(broken), "--no-lint")
+        self.assertEqual(code, 0)
+        self.assertIn("vale not found; ai-tells rules skipped", report["notes"])
+
+    def calibrate(self, documents):
+        corpus = self.root / "corpus.jsonl"
+        corpus.write_text("".join(json.dumps({"text": text}) + "\n" for text in documents), encoding="utf-8")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+            code = self.cli.main(["--calibrate", str(corpus)])
+        return code
+
+    def test_calibrate_writes_a_baseline_without_copying_text(self):
+        self.assertEqual(self.calibrate([SHORT_SENTENCES] * 60), 0)
+        baseline = json.loads(self.cli.VOICE.read_text())
+        self.assertEqual(baseline["documents"], 60)
+        self.assertLessEqual(baseline["features"]["sentence_median"]["median"], 5)
+        self.assertNotIn("paragraph_sentences", baseline["features"])
+        self.assertNotIn("Check the logs", self.cli.VOICE.read_text())
+
+    def test_calibrate_refuses_a_thin_corpus(self):
+        self.assertEqual(self.calibrate(["Too short to judge."]), 1)
+        self.assertFalse(self.cli.VOICE.exists())
+
+    def test_voice_drift_is_advisory_and_draft_only_by_default(self):
+        self.calibrate([SHORT_SENTENCES] * 60)
+        long_sentence = ("We have taken the opportunity to review the configuration of every account in the "
+                         "organization and we believe that the change will improve the posture considerably. ")
+        path = self.write("drift.md", long_sentence * 4)
+        code, draft = self.run_cli(str(path), "--no-lint", "--profile", "draft")
+        rules = {f["rule"] for f in draft["findings"]}
+        self.assertEqual(code, 0)
+        self.assertIn("voice-long-sentence", rules)
+        self.assertIn("voice-sentence-median", rules)
+        self.assertTrue(all(f["sev"] == "medium" for f in draft["findings"] if f["source"] == "voice"))
+        _, doc = self.run_cli(str(path), "--no-lint")
+        self.assertFalse(any(f["source"] == "voice" for f in doc["findings"]))
+        _, forced = self.run_cli(str(path), "--no-lint", "--voice")
+        self.assertTrue(any(f["source"] == "voice" for f in forced["findings"]))
+
+    def test_short_drafts_get_sentence_caps_only(self):
+        self.calibrate([SHORT_SENTENCES] * 60)
+        path = self.write("short.md", "Thanks for the quick review, the change looks good to me and I will merge "
+                                      "it after the deployment checks finish later this afternoon.\n")
+        _, report = self.run_cli(str(path), "--no-lint", "--profile", "draft")
+        self.assertEqual({f["rule"] for f in report["findings"] if f["source"] == "voice"},
+                         {"voice-long-sentence"})
 
 
 if __name__ == "__main__":

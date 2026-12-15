@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # home/dot_local/bin/executable_prose-check
-"""Report-only prose gate: markdownlint-cli2, the unslop-text scanner, and house rules.
+"""Report-only prose gate: markdownlint-cli2, the unslop-text scanner, Vale, house rules,
+and drift from your own voice.
 
 prose-check never edits a file. It runs the pinned unslop-text scanner unchanged,
-adds the rules that scanner leaves out, and exits 1 when anything high severity or
-a markdownlint issue remains.
+runs Vale with the pinned ai-tells rules when Vale is installed, adds the rules
+those leave out, and exits 1 when anything high severity or a markdownlint issue
+remains. With a voice baseline from `--calibrate`, it also reports where a draft's
+length, pacing, and tone drift from your own writing; those findings never fail.
 
 The rules tagged "humanizer" adapt patterns 7, 9, 14, 15, 17, 18, 21, 24, and 25 of
 blader/humanizer v3.0.0 (commit 9862685f575c65a8247f90369951df1b3416e3d6),
@@ -15,11 +18,13 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
+from datetime import date
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -31,6 +36,14 @@ CONFIG = Path(os.environ.get(
     "PROSE_CHECK_CONFIG",
     Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "prose-check/config.toml",
 ))
+VOICE = Path(os.environ.get("PROSE_CHECK_VOICE", CONFIG.parent / "voice.json"))
+VALE_CONFIG = Path(os.environ.get(
+    "PROSE_CHECK_VALE_CONFIG", HOME / ".local/share/dotfiles/prose-check/vale.ini"))
+VALE_SEVERITY = {"error": "medium", "warning": "low", "suggestion": "low"}
+VOICE_PROFILES = ("draft", "chat")
+VOICE_MIN_WORDS = 75
+VOICE_WINDOW_WORDS = 200
+VOICE_Z = 2.5
 SEVERITIES = ("low", "medium", "high")
 PROFILES = ("doc", "draft", "chat")
 TEXT_SUFFIXES = {".md", ".markdown", ".mdx", ".txt", ".rst"}
@@ -302,11 +315,12 @@ def load_config(report):
 
 
 def is_allowed(finding, cli_allow, config_allow):
-    names = {finding.rule, finding.rule.removeprefix("unslop/")}
+    rule = finding.rule
+    names = {rule, rule.removeprefix("unslop/"), rule.removeprefix("vale/"), rule.split(".")[-1]}
     if names & cli_allow:
         return True
-    return any(rule in names and (pattern is None or pattern.search(finding.match))
-               for rule, pattern in config_allow)
+    return any(allowed in names and (pattern is None or pattern.search(finding.match))
+               for allowed, pattern in config_allow)
 
 
 def dash_rules(unslop_used):
@@ -355,6 +369,219 @@ def run_unslop(target, display, severity, report, workdir):
         return []
     return [Finding(display, item["line"], item["sev"], f"unslop/{item['rule']}", item["label"],
                     item.get("match", ""), "unslop-text") for item in data.get("findings", [])]
+
+
+def run_vale(target, display, report):
+    command = ["vale", "--config", str(VALE_CONFIG), "--output", "JSON", "--no-exit", str(target)]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        data = json.loads(result.stdout or "{}")
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        report.errors.append(f"vale failed on {display}: {error}")
+        return []
+    if result.returncode != 0 or not isinstance(data, dict):
+        report.errors.append(f"vale exited {result.returncode} on {display}: {result.stderr.strip()[:200]}")
+        return []
+    return [Finding(display, alert.get("Line", 1), VALE_SEVERITY.get(str(alert.get("Severity")).lower(), "low"),
+                    f"vale/{alert.get('Check', 'unknown')}", alert.get("Message", ""),
+                    str(alert.get("Match", "")).strip()[:60], "vale")
+            for alerts in data.values() for alert in alerts]
+
+
+# Voice baseline. Features are measured over windows of at least
+# VOICE_WINDOW_WORDS words, and the baseline keeps each feature's median and
+# median absolute deviation, so one odd message can't move it.
+HEDGES = re.compile(r"\b(?:maybe|perhaps|possibly|probably|likely|might|seems?|appears?|somewhat"
+                    r"|arguably|generally|i think|i believe|i guess|sort of|kind of)\b", re.IGNORECASE)
+INTENSIFIERS = re.compile(r"\b(?:very|really|extremely|incredibly|highly|truly|absolutely|definitely"
+                          r"|totally|super|deeply|hugely)\b", re.IGNORECASE)
+CONTRACTIONS = re.compile(r"\b\w+(?:'|\u2019)(?:s|t|re|ll|ve|d|m)\b", re.IGNORECASE)
+VOICE_FEATURES = {
+    # name: (label, unit, MAD floor)
+    "sentence_median": ("median sentence length", " words", 1.0),
+    "sentence_p90": ("longest sentences (90th percentile)", " words", 2.0),
+    "fragment_pct": ("sentences of 4 words or fewer", "%", 4.0),
+    "long_pct": ("sentences over 25 words", "%", 2.0),
+    "lead_words": ("first sentence", " words", 2.0),
+    "paragraph_sentences": ("sentences per paragraph", "", 0.5),
+    "contraction_rate": ("contractions per 100 words", "", 0.4),
+    "hedge_rate": ("hedges per 100 words", "", 0.3),
+    "intensifier_rate": ("intensifiers per 100 words", "", 0.3),
+    "exclaim_rate": ("exclamation marks per 100 words", "", 0.2),
+}
+
+
+def split_sentences(text):
+    parts = re.split(r"(?<=[.!?])[\"')\]]*\s+|\n+", text)
+    return [part for part in (p.strip() for p in parts) if re.search(r"[A-Za-z]", part)]
+
+
+def prose_blocks(lines):
+    """Paragraph and list-item texts, without code, headings, tables, or quotes."""
+    blocks, block = [], []
+    for line in lines:
+        if line.kind in ("prose", "list") and not line.quote:
+            if line.kind == "list" and block:
+                blocks.append(" ".join(block))
+                block = []
+            block.append(re.sub(r"^\s*(?:[-*+]|\d+[.)]|#)\s+", "", line.chars).strip())
+            continue
+        if block:
+            blocks.append(" ".join(block))
+        block = []
+    if block:
+        blocks.append(" ".join(block))
+    return [b for b in blocks if b]
+
+
+def measure(documents):
+    """Pooled voice features over a list of documents, each a list of paragraph texts."""
+    lengths, leads, per_paragraph = [], [], []
+    text = " ".join(" ".join(doc) for doc in documents)
+    for doc in documents:
+        for index, paragraph in enumerate(doc):
+            sentences = split_sentences(paragraph)
+            per_paragraph.append(len(sentences))
+            counts = [len(s.split()) for s in sentences]
+            lengths += counts
+            if index == 0 and counts:
+                leads.append(counts[0])
+    words = sum(lengths)
+    if not lengths or not words:
+        return None
+
+    def rate(pattern):
+        return round(100 * len(pattern.findall(text)) / words, 2)
+
+    p90 = statistics.quantiles(lengths, n=10)[-1] if len(lengths) > 1 else lengths[0]
+    return {
+        "words": words,
+        "sentence_median": statistics.median(lengths),
+        "sentence_p90": round(p90, 1),
+        "fragment_pct": round(100 * sum(n <= 4 for n in lengths) / len(lengths), 1),
+        "long_pct": round(100 * sum(n > 25 for n in lengths) / len(lengths), 1),
+        "lead_words": statistics.median(leads) if leads else 0,
+        "paragraph_sentences": statistics.median(per_paragraph) if per_paragraph else 0,
+        "contraction_rate": rate(CONTRACTIONS),
+        "hedge_rate": rate(HEDGES),
+        "intensifier_rate": rate(INTENSIFIERS),
+        "exclaim_rate": round(100 * text.count("!") / words, 2),
+        "lengths": lengths,
+    }
+
+
+def corpus_documents(paths, report):
+    documents = []
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            report.errors.append(f"{path}: unreadable: {error}")
+            continue
+        if path.suffix.lower() == ".jsonl":
+            for number, raw in enumerate(text.splitlines(), 1):
+                try:
+                    entry = json.loads(raw) if raw.strip() else {}
+                except json.JSONDecodeError:
+                    report.notes.append(f"{path}:{number}: not JSON; skipped")
+                    continue
+                if isinstance(entry, dict) and isinstance(entry.get("text"), str):
+                    documents.append(prose_blocks(parse_lines(entry["text"], "doc")))
+        else:
+            documents.append(prose_blocks(parse_lines(text, "doc")))
+    return [doc for doc in documents if doc]
+
+
+def calibrate(paths, output, report):
+    files = []
+    for path in paths:
+        if path.is_dir():
+            files += sorted(p for p in path.rglob("*") if p.is_file()
+                            and p.suffix.lower() in TEXT_SUFFIXES | {".jsonl"})
+        elif path.is_file():
+            files.append(path)
+        else:
+            report.errors.append(f"{path}: not found")
+    documents = corpus_documents(files, report)
+    windows, window, size = [], [], 0
+    for doc in documents:
+        window.append(doc)
+        size += sum(len(p.split()) for p in doc)
+        if size >= VOICE_WINDOW_WORDS:
+            windows.append(window)
+            window, size = [], 0
+    measured = [m for m in (measure(w) for w in windows) if m]
+    pooled = measure(documents)
+    if len(measured) < 5 or not pooled:
+        report.errors.append(f"need at least {5 * VOICE_WINDOW_WORDS} words of your own writing; "
+                             f"found {pooled['words'] if pooled else 0}")
+        return None
+    features = {}
+    multi_paragraph = sum(len(doc) > 1 for doc in documents) / len(documents)
+    for name in VOICE_FEATURES:
+        if name == "paragraph_sentences" and multi_paragraph < 0.3:
+            report.notes.append(f"only {100 * multi_paragraph:.0f}% of the documents have more than one "
+                                "paragraph; paragraph length is left out of the baseline")
+            continue
+        values = [m[name] for m in measured]
+        median = statistics.median(values)
+        features[name] = {"median": median,
+                          "mad": round(statistics.median(abs(v - median) for v in values), 3)}
+    lengths = sorted(pooled["lengths"])
+    baseline = {
+        "version": 1,
+        "created": date.today().isoformat(),
+        "sources": [str(p) for p in paths],
+        "documents": len(documents),
+        "words": pooled["words"],
+        "windows": len(measured),
+        "sentence_cap": lengths[min(len(lengths) - 1, int(0.95 * len(lengths)))],
+        "features": features,
+    }
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(baseline, indent=1) + "\n", encoding="utf-8")
+    return baseline
+
+
+def load_voice(path, report):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        report.notes.append(f"voice baseline {path}: {error}; voice checks skipped")
+        return None
+    if not isinstance(data, dict) or "features" not in data or "sentence_cap" not in data:
+        report.notes.append(f"voice baseline {path}: not a prose-check baseline; voice checks skipped")
+        return None
+    return data
+
+
+def voice_findings(display, lines, baseline):
+    findings, cap = [], baseline["sentence_cap"]
+    for line in lines:
+        if line.kind not in ("prose", "list") or line.quote:
+            continue
+        for sentence in split_sentences(line.chars):
+            count = len(sentence.split())
+            if count > cap:
+                findings.append(Finding(display, line.number, "medium", "voice-long-sentence",
+                                        f"{count}-word sentence; 95% of yours run {cap} words or fewer",
+                                        sentence[:60], "voice"))
+    measured = measure([prose_blocks(lines)])
+    if not measured or measured["words"] < VOICE_MIN_WORDS:
+        return findings
+    for name, (label, unit, floor) in VOICE_FEATURES.items():
+        base = baseline["features"].get(name)
+        if not base:
+            continue
+        spread = max(1.4826 * base["mad"], floor)
+        value = measured[name]
+        if abs(value - base["median"]) / spread >= VOICE_Z:
+            low = max(0, base["median"] - VOICE_Z * spread)
+            high = base["median"] + VOICE_Z * spread
+            findings.append(Finding(display, 1, "medium", f"voice-{name.replace('_', '-')}",
+                                    f"{label}: {value:g}{unit} here, yours {base['median']:g}{unit} "
+                                    f"(usual {round(low, 1):g} to {round(high, 1):g})", source="voice"))
+    return findings
 
 
 def git_root(directory):
@@ -425,7 +652,7 @@ def collect_paths(arguments):
     return paths
 
 
-def check_file(path, display, args, phrase_rules, report, workdir):
+def check_file(path, display, args, context, report, workdir):
     path = path.resolve()
     try:
         text = path.read_text(encoding="utf-8")
@@ -434,26 +661,56 @@ def check_file(path, display, args, phrase_rules, report, workdir):
         return
     unslop_used = not args.no_unslop and UNSLOP.is_file()
     lines = parse_lines(text, args.profile)
-    rules = dash_rules(unslop_used) + HOUSE_RULES + HUMANIZER_RULES + phrase_rules
+    rules = dash_rules(unslop_used) + HOUSE_RULES + HUMANIZER_RULES + context["phrases"]
     report.findings += line_findings(display, lines, rules, args.profile)
     report.findings += structural_findings(display, lines, args.profile)
+    shadow = prose_fence_shadow(lines, len(text.splitlines()))
+    shadow_path = None
+    if shadow:
+        shadow_path = Path(workdir) / f"fences-{abs(hash(display))}{path.suffix or '.md'}"
+        shadow_path.write_text(shadow, encoding="utf-8")
     if unslop_used:
         report.findings += run_unslop(path, display, args.severity, report, workdir)
-        shadow = prose_fence_shadow(lines, len(text.splitlines()))
-        if shadow:
-            shadow_path = Path(workdir) / f"fences-{abs(hash(display))}{path.suffix or '.md'}"
-            shadow_path.write_text(shadow, encoding="utf-8")
+        if shadow_path:
             report.findings += run_unslop(shadow_path, display, args.severity, report, workdir)
+    if context["vale"]:
+        report.findings += run_vale(path, display, report)
+        if shadow_path:
+            report.findings += run_vale(shadow_path, display, report)
+    if context["voice"]:
+        report.findings += voice_findings(display, lines, context["voice"])
     lint = args.profile != "chat" and not args.no_lint and path.suffix.lower() in LINT_SUFFIXES
     if lint:
         report.findings += run_markdownlint(path, display, args.profile, args.lint_config, report)
+
+
+def backend_context(args, report):
+    phrases, allow = load_config(report)
+    if not args.no_unslop and not UNSLOP.is_file():
+        report.notes.append(f"unslop-text scanner not found at {UNSLOP}; using built-in dash rules")
+    vale = False
+    if not args.no_vale:
+        if not shutil.which("vale"):
+            report.notes.append("vale not found; ai-tells rules skipped")
+        elif not VALE_CONFIG.is_file():
+            report.notes.append(f"Vale config not found at {VALE_CONFIG}; ai-tells rules skipped")
+        else:
+            vale = True
+    voice = None
+    wanted = args.voice or (args.profile in VOICE_PROFILES and not args.no_voice)
+    if wanted and args.voice_file.is_file():
+        voice = load_voice(args.voice_file, report)
+    elif args.voice:
+        report.notes.append(f"no voice baseline at {args.voice_file}; run prose-check --calibrate first")
+    return {"phrases": phrases, "allow": allow, "vale": vale, "voice": voice}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="prose-check",
         description="Report prose problems without editing: markdownlint-cli2, the unslop-text "
-                    "scanner, and house rules. Exit 1 on any high finding.")
+                    "scanner, Vale with ai-tells, house rules, and drift from your own voice. "
+                    "Exit 1 on any high finding.")
     parser.add_argument("paths", nargs="+", help="files or directories; - reads stdin")
     parser.add_argument("-p", "--profile", choices=PROFILES, default="doc",
                         help="doc (default), draft (message to send), or chat (no lint)")
@@ -464,26 +721,47 @@ def main(argv=None):
     parser.add_argument("--lint-config", help="markdownlint config to pass to markdownlint-cli2")
     parser.add_argument("--no-lint", action="store_true", help="skip markdownlint-cli2")
     parser.add_argument("--no-unslop", action="store_true", help="skip the unslop-text scanner")
+    parser.add_argument("--no-vale", action="store_true", help="skip Vale and the ai-tells rules")
+    parser.add_argument("--calibrate", action="store_true",
+                        help="build a voice baseline from PATHS (your own writing: .md, .txt, or "
+                             ".jsonl with a text field) instead of checking them")
+    parser.add_argument("--voice", action="store_true", help="check voice drift in any profile")
+    parser.add_argument("--no-voice", action="store_true", help="skip voice drift checks")
+    parser.add_argument("--voice-file", type=Path, default=VOICE,
+                        help=f"voice baseline to write or read (default: {VOICE})")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     args = parser.parse_args(argv)
+    args.voice_file = args.voice_file.expanduser()
 
     report = Report()
-    phrase_rules, config_allow = load_config(report)
-    if not args.no_unslop and not UNSLOP.is_file():
-        report.notes.append(f"unslop-text scanner not found at {UNSLOP}; using built-in dash rules")
+    if args.calibrate:
+        baseline = calibrate([Path(p).expanduser() for p in args.paths], args.voice_file, report)
+        for message in report.notes + report.errors:
+            print(f"prose-check: {message}", file=sys.stderr)
+        if not baseline:
+            return 1
+        features = baseline["features"]
+        print(f"prose-check: wrote {args.voice_file} from {baseline['documents']} documents, "
+              f"{baseline['words']} words: median sentence {features['sentence_median']['median']:g} "
+              f"words, 95% at or under {baseline['sentence_cap']}, "
+              f"{features['fragment_pct']['median']:g}% fragments")
+        return 0
+
+    context = backend_context(args, report)
     with tempfile.TemporaryDirectory(prefix="prose-check-") as workdir:
         for path in collect_paths(args.paths):
             if str(path) == "-":
                 stdin_path = Path(workdir) / "stdin.md"
                 stdin_path.write_text(sys.stdin.read(), encoding="utf-8")
-                check_file(stdin_path, "<stdin>", args, phrase_rules, report, workdir)
+                check_file(stdin_path, "<stdin>", args, context, report, workdir)
             elif path.is_file():
-                check_file(path, str(path), args, phrase_rules, report, workdir)
+                check_file(path, str(path), args, context, report, workdir)
             else:
                 report.errors.append(f"{path}: not found")
 
     floor = SEVERITIES.index(args.severity)
     cli_allow = set(args.allow)
+    config_allow = context["allow"]
     shown = sorted(
         {(f.file, f.line, f.rule, f.match): f for f in report.findings
          if SEVERITIES.index(f.sev) >= floor and not is_allowed(f, cli_allow, config_allow)}.values(),

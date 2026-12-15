@@ -94,6 +94,7 @@ _resolve_release() {
         neovim) repository=neovim/neovim ;;
         tenv) repository=tofuutils/tenv ;;
         yq) repository=mikefarah/yq ;;
+        vale) repository=vale-cli/vale ;;
         tree-sitter-cli) repository=tree-sitter/tree-sitter ;;
         terraform)
             local tenv_root="${TENV_ROOT:-${TFENV_ROOT:-$HOME/.tenv}}" fallback
