@@ -151,7 +151,7 @@ also requires explicit private proxy setup; see [Caveman](caveman.md).
 
 Selecting any `ai` sub-feature also installs `chezmoi-dotfiles`,
 `dotfiles-compat`, `handoff`, `unslop-code`, `unslop-text`, `unslop-ui`, and the
-explicit-only `humanizer`.
+report-only `prose-check` CLI.
 There is no separate submenu choice. A single canonical store under
 `~/.local/share/agent-skills` feeds per-skill links in `~/.agents/skills`.
 `~/.claude/skills` is a compatibility symlink to that root. A legacy real
@@ -180,9 +180,10 @@ OpenCode V2, and GitHub Copilot use the Agent Skills root. OpenCode may discover
 both roots, but both paths resolve to the same entries and one effective ID per
 skill.
 
-Humanizer never runs implicitly. An explicit humanization applies Humanizer
-first and `unslop-text` second. OpenCode also receives prompt-only `/dotfiles`,
-`/handoff`, `/unslop`, and `/humanize` commands. See
+`prose-check` reports prose problems and never edits: markdownlint, the unslop
+scanner, and house rules in one run. Humanizer is retired, and apply removes its
+old files. OpenCode also receives prompt-only `/dotfiles`, `/handoff`, and
+`/unslop` commands. See
 [Cross-harness agent skills](agent-skills.md) for pins, licenses, invocation,
 update audit, and threat boundaries, and [Agent guidance](agent-guidance.md)
 for the maintenance workflow.

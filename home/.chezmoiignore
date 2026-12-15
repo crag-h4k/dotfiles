@@ -108,7 +108,6 @@ Library/Application Support
 .local/share/agent-skills/git-worktree
 .local/share/agent-skills/chezmoi-dotfiles
 .local/share/agent-skills/dotfiles-compat
-.local/share/agent-skills/humanizer
 .local/share/agent-skills/unslop-code
 .local/share/agent-skills/unslop-text
 .local/share/agent-skills/unslop-ui
@@ -119,7 +118,6 @@ Library/Application Support
 .agents/skills/git-worktree
 .agents/skills/chezmoi-dotfiles
 .agents/skills/dotfiles-compat
-.agents/skills/humanizer
 .agents/skills/unslop-code
 .agents/skills/unslop-text
 .agents/skills/unslop-ui
@@ -128,8 +126,8 @@ Library/Application Support
 .config/opencode/commands/pr-watch.md
 .config/opencode/commands/worktree.md
 .config/opencode/commands/dotfiles.md
-.config/opencode/commands/humanize.md
 .config/opencode/commands/unslop.md
+.local/bin/prose-check
 {{ end -}}
 {{ if not (dig "components" "ai" "openviking" false .) -}}
 .local/bin/openvikingctl

@@ -11,7 +11,7 @@
   - [Handoff](#handoff)
   - [Git publishing and review](#git-publishing-and-review)
   - [Unslop](#unslop)
-  - [Humanizer](#humanizer)
+  - [Prose check](#prose-check)
 - [Provenance and pins](#provenance-and-pins)
   - [License boundaries](#license-boundaries)
   - [Update audit](#update-audit)
@@ -35,7 +35,6 @@ The only canonical copies live under `~/.local/share/agent-skills/`:
 ├── git-publish/
 ├── pr-watch/
 ├── git-worktree/
-├── humanizer/
 ├── unslop-code/
 ├── unslop-text/
 └── unslop-ui/
@@ -95,16 +94,15 @@ skill files stay external without making the parent directories group-writable.
 
 | Harness | Discovery root | Notes |
 | --- | --- | --- |
-| Claude Code | `~/.claude/skills` -> `~/.agents/skills` | Native skill discovery through the managed compatibility link; Humanizer uses `disable-model-invocation: true` |
+| Claude Code | `~/.claude/skills` -> `~/.agents/skills` | Native skill discovery through the managed compatibility link |
 | CodeCompanion | `~/.claude/skills` -> `~/.agents/skills` | Uses the Claude-compatible compatibility link |
-| Codex | `~/.agents/skills` | Native skill discovery; Humanizer's `agents/openai.yaml` disables implicit invocation |
+| Codex | `~/.agents/skills` | Native skill discovery |
 | OpenCode V2 | `~/.agents/skills` | Native compatibility root; it also discovers the Claude link, then selects the later Agent Skills definition for a matching ID |
-| GitHub Copilot | `~/.agents/skills` | Native personal skill discovery; Humanizer uses explicit-only frontmatter |
+| GitHub Copilot | `~/.agents/skills` | Native personal skill discovery |
 
 OpenCode commands live at `~/.config/opencode/commands/dotfiles.md`,
 `~/.config/opencode/commands/handoff.md`,
-`~/.config/opencode/commands/unslop.md`, and
-`~/.config/opencode/commands/humanize.md`,
+`~/.config/opencode/commands/unslop.md`,
 `~/.config/opencode/commands/publish.md`,
 `~/.config/opencode/commands/pr-watch.md`, and
 `~/.config/opencode/commands/worktree.md`. They are prompt-only Markdown with no
@@ -276,32 +274,71 @@ directly by its native skill name, or use OpenCode's router:
 
 The router selects `unslop-code`, `unslop-text`, or `unslop-ui` from the target.
 It defaults to an audit. It rewrites content or edits a file only when the
-request explicitly asks for that action.
+request explicitly asks for that action. A prose request ends with a
+`prose-check` run.
 
-### Humanizer
+### Prose check
 
-Humanizer is explicit-only in every harness. Use the harness's native explicit
-skill syntax, such as `/humanizer` in Claude Code and GitHub Copilot or
-`$humanizer` in Codex. In OpenCode, use:
+`~/.local/bin/prose-check` installs with the shared skills. It reports and never
+rewrites: unslop-text and the agent do the rewriting, and prose-check is the final
+gate.
 
-```text
-/humanize <text>
-/humanize edit docs/example.md
+```sh
+prose-check docs/example.md
+prose-check -p draft ~/agents/drafts/reply-2026-12-15.md
+pbpaste | prose-check -p chat -
 ```
 
-Every explicit humanization runs the preserved Humanizer procedure first and
-`unslop-text` second. The adapter preserves facts, claims, code, commands,
-paths, YAML metadata, and link targets. It edits a file only when the request
-explicitly names the file and asks for an edit.
+One run combines three sources:
 
-Humanizer's adapter carries all host-specific controls:
+- `markdownlint-cli2`, for `.md` files. It uses the repository's config when the
+  Git root has one, otherwise `~/.markdownlint.yaml`, or `--lint-config`. A config
+  that turns on `fix` cannot change the file: prose-check restores it and reports
+  `lint-fix-reverted`. Without the linter it notes the skip and continues.
+- The pinned `unslop-text` scanner, run unchanged. Its findings appear as
+  `unslop/<rule>`. It owns em dashes; when it is missing, prose-check falls back
+  to its own dash rules.
+- House rules the scanner leaves out: unspaced en dashes, `--` asides, AI
+  attribution footers, `Decided:` callouts, pipes in drafts and chat, and
+  hard-wrapped draft paragraphs. Nine rules adapt detectable Humanizer patterns:
+  stacked qualifiers, vague associations, trailing `-ing` clauses, unnamed
+  authorities, "serves as" for "is", curly quotes, a heading echoed by a one-line
+  paragraph, repeated sentence openers, and docs that describe the old version.
 
-- Claude-compatible hosts: `disable-model-invocation: true`
-- OpenCode V2: `metadata.opencode/autoinvoke: false`
-- Codex: `policy.allow_implicit_invocation: false`
+Profiles change the rules. `doc` is the default. `draft` is a message to send: it
+also checks pipes and hard wraps, scans `text` and `markdown` fences (where drafts
+keep the paste-ready body), and skips markdownlint's line-length and bare-URL
+rules. `chat` checks pipes and skips the linter.
 
-No implicit-invocation restrictions are added to the unslop skills, `handoff`,
-`chezmoi-dotfiles`, or `dotfiles-compat`.
+It prints `file:line: severity rule: message [match]`, or JSON with `--json`.
+`--severity` sets the floor (default `medium`); `--allow RULE` drops a rule for
+one run. A line containing `prose-check-ignore` or `unslop-ignore` is skipped. The
+exit status is 1 when a high finding or an error remains, otherwise 0.
+
+Personal phrase rules live outside the repository in
+`~/.config/prose-check/config.toml` (or `$PROSE_CHECK_CONFIG`):
+
+```toml
+[[phrase]]
+pattern = '\bcircling back\b'
+message = "Say what you need"
+severity = "high"
+```
+
+Each entry is a case-insensitive Python regular expression. `severity` defaults to
+`medium`; `profiles` limits the entry to a list of profiles. An `[[allow]]` entry
+drops a rule everywhere, or only where its `match` pattern matches the reported
+text, for a domain word that a generic rule misreads:
+
+```toml
+[[allow]]
+rule = "unslop/ai-diction"
+match = '^harness'
+```
+
+Humanizer is retired. Its rewrite procedure overlapped unslop-text, and its
+detectable patterns now run in prose-check. Apply removes the old store copy, the
+`/humanize` command, and the `~/.agents/skills/humanizer` link.
 
 ## Provenance and pins
 
@@ -313,11 +350,10 @@ outside the public source.
 | Skills | Audited upstream | Archive SHA-256 |
 | --- | --- | --- |
 | `unslop-code`, `unslop-text`, `unslop-ui` | [`JCarterJohnson/vibecoded-design-tells` at `f7c4aefc2c797a66e55b49354a93917ab60d33ac`](https://github.com/JCarterJohnson/vibecoded-design-tells/tree/f7c4aefc2c797a66e55b49354a93917ab60d33ac) | `22e20121c59cb4f3a72d0bcc1bf7df7a71ff09a0d32eb7d0f6fb5d181d7b8d9a` |
-| `humanizer` | [`blader/humanizer` v3.0.0 at `9862685f575c65a8247f90369951df1b3416e3d6`](https://github.com/blader/humanizer/tree/9862685f575c65a8247f90369951df1b3416e3d6) | `4f4abbd690ba326fac501c991bd10e946283d4b3c8cdeccc0964aa244f9890ad` |
 
-The archives contained 179 and 15 members respectively. The audit found no
-absolute paths, parent traversal, links, or device entries. Each selected raw
-file matched its archive member byte-for-byte.
+The archive contained 179 members. The audit found no absolute paths, parent
+traversal, links, or device entries. Each selected raw file matched its archive
+member byte-for-byte.
 
 Chezmoi fetches individual files from immutable commit URLs instead of fetching
 the full archives. Every external has a fixed SHA-256 in
@@ -325,22 +361,19 @@ the full archives. Every external has a fixed SHA-256 in
 read-only. This avoids copying the research corpora or marketplace metadata into
 the local cache.
 
-Humanizer's original instructions, `agents/openai.yaml`, and `LICENSE` remain
-unchanged under `humanizer/upstream/`. The instructions deploy as
-`upstream/instructions.md`, not `SKILL.md`, so OpenCode does not register them
-as a second Humanizer skill. The public adapter sits beside that directory and
-owns only invocation, input handling, file-edit, and final-pass policy.
-
 ### License boundaries
 
-Both upstreams use the MIT License. The unslop repository states that its MIT
-grant covers code and not harvested Reddit text. This integration installs the
-published skill instructions, references, scanners, and license files only. It
-does not copy the raw corpora, analysis datasets, charts, or collected comments.
+The unslop repository uses the MIT License and states that the grant covers code
+and not harvested Reddit text. This integration installs the published skill
+instructions, references, scanners, and license files only. It does not copy the
+raw corpora, analysis datasets, charts, or collected comments. Each unslop skill
+carries the applicable upstream license file in its own canonical directory.
 
-Humanizer's MIT license is preserved at `humanizer/upstream/LICENSE`. Each
-unslop skill carries the applicable upstream license file in its own canonical
-directory.
+prose-check's nine Humanizer-derived rules adapt patterns 7, 9, 14, 15, 17, 18,
+21, 24, and 25 of
+[`blader/humanizer` v3.0.0 at `9862685f575c65a8247f90369951df1b3416e3d6`](https://github.com/blader/humanizer/tree/9862685f575c65a8247f90369951df1b3416e3d6),
+MIT licensed. The script header carries the copyright line and a link to that
+license; no Humanizer file is installed.
 
 ### Update audit
 
@@ -358,22 +391,24 @@ registry tag, marketplace cache, or installer.
 
 ## Threat boundaries
 
-- Runtime behavior is instruction-only. No server, CLI plugin, prompt hook,
+- Skill behavior is instruction-only. No server, CLI plugin, prompt hook,
   telemetry, model side call, or network client is installed.
+- `prose-check` is the one executable. It reads the named files, runs the pinned
+  unslop scanner with `python3` and `markdownlint-cli2` when installed, and makes
+  no network calls. It writes only to a private temporary directory, and restores
+  any file a markdownlint `fix` setting changed.
 - The upstream scanners are non-executable files. A host agent must choose to
   run them through its normal permission flow.
 - No skill pre-approves shell or network tools.
 - OpenCode commands contain no shell blocks. Their arguments are treated as
   untrusted data.
-- Humanizer is unavailable to implicit model selection. Its file mode requires
-  an explicit edit request for a named file.
 - Unslop's OpenCode router defaults to a read-only audit.
 - Handoff resume is read-only until the user says to continue. Save refuses
   secret-shaped values instead of writing them.
 - Upstream asset downloads happen through chezmoi during external
-  materialization. It accepts bytes only from the two exact public commit paths
-  and verifies every file before writing it. First-party maintenance uses the
-  host agent's normal tool permissions for the requested task.
+  materialization. It accepts bytes only from the exact public unslop commit
+  path and verifies every file before writing it. First-party maintenance uses
+  the host agent's normal tool permissions for the requested task.
 
 ## Validation
 
@@ -382,15 +417,17 @@ Focused validation is offline and does not fetch or install anything:
 ```zsh
 python3 scripts/validate-agent-skills.py
 python3 -m unittest tests/test_agent_skills.py
+python3 -m unittest tests/test_prose_check.py
 scripts/validate-templates.sh
 ```
 
 The validator checks pins, checksums, every current AI sub-feature gate, per-skill
-symlink targets, duplicate discovery roots, Humanizer invocation metadata,
-command ordering, forbidden shell blocks, allowed URL hosts, and public-boundary
-patterns. Tests also render the maintenance assets into a disposable home,
-preserve unrelated skills, and exclude repository guidance from managed targets
-and archives. The complete repository gate remains:
+symlink targets, duplicate discovery roots, retired Humanizer assets, forbidden
+shell blocks, allowed URL hosts, and public-boundary patterns. prose-check's
+tests use stub scanners and linters in a disposable directory. Tests also render
+the maintenance assets into a disposable home, preserve unrelated skills, and
+exclude repository guidance from managed targets and archives. The complete
+repository gate remains:
 
 ```zsh
 prek run --all-files

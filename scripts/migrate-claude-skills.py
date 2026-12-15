@@ -209,29 +209,13 @@ def apply(plan: list[tuple[str, Path, Path | None]], home: Path | None = None) -
         write_journal(home, "complete", plan)
 
 
-def humanizer_instructions_plan(home: Path) -> list[tuple[str, Path, Path | None]]:
-    """Rename the managed upstream manifest so it is no longer discoverable."""
-    upstream = home / ".local/share/agent-skills/humanizer/upstream"
-    source = upstream / "SKILL.md"
-    destination = upstream / "instructions.md"
-    if not existing(source):
-        return [("absent", source, None)]
-    if existing(destination):
-        if same_entry(source, destination):
-            return [("deduplicate", source, destination)]
-        raise ValueError("Humanizer upstream instructions conflict with a different instructions.md")
-    return [("move", source, destination)]
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, default=Path.home())
     parser.add_argument("--apply", action="store_true", help="perform the reviewed migration")
-    parser.add_argument("--humanizer-instructions", action="store_true",
-                        help="rename the upstream Humanizer manifest outside skill discovery")
     args = parser.parse_args(argv)
     home = args.home.expanduser().resolve()
-    plan = humanizer_instructions_plan(home) if args.humanizer_instructions else migration_plan(home)
+    plan = migration_plan(home)
     print(describe(plan))
     if args.apply:
         apply(plan, home)

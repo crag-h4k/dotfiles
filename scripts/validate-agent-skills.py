@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GIT_SKILL_IDS = ("git-publish", "pr-watch", "git-worktree")
 CORE_SKILL_IDS = (
-    "chezmoi-dotfiles", "dotfiles-compat", "handoff", "humanizer", "unslop-code", "unslop-text", "unslop-ui"
+    "chezmoi-dotfiles", "dotfiles-compat", "handoff", "unslop-code", "unslop-text", "unslop-ui"
 ) + GIT_SKILL_IDS
 OPENVIKING_SKILL_IDS = ("openviking-memory", "openviking-skills", "ov-experience-memory", "openviking-cleanup", "openviking-import")
 CAVEMAN_SKILL_IDS = ("caveman", "caveman-review")
@@ -72,14 +72,11 @@ PUBLIC_TEXT_FILES = (
     *(f"home/dot_local/share/agent-skills/dotfiles-compat/{path}"
       for path in COMPAT_SKILL_FILES),
     "home/dot_local/share/agent-skills/readonly_PROVENANCE.md",
-    "home/dot_local/share/agent-skills/humanizer/readonly_SKILL.md",
-    "home/dot_local/share/agent-skills/humanizer/agents/readonly_openai.yaml",
     "home/dot_local/share/agent-skills/ov-experience-memory/readonly_SKILL.md",
     "home/dot_local/share/agent-skills/openviking-cleanup/readonly_SKILL.md",
     "home/dot_local/share/agent-skills/openviking-import/readonly_SKILL.md",
     "home/dot_config/opencode/commands/handoff.md",
     "home/dot_config/opencode/commands/dotfiles.md",
-    "home/dot_config/opencode/commands/humanize.md",
     "home/dot_config/opencode/commands/unslop.md",
     "home/dot_config/opencode/agents/ricer.md",
     "home/dot_local/share/agent-skills/handoff/readonly_SKILL.md",
@@ -155,18 +152,6 @@ EXPECTED_EXTERNALS = {
         "https://raw.githubusercontent.com/JCarterJohnson/vibecoded-design-tells/f7c4aefc2c797a66e55b49354a93917ab60d33ac/LICENSE",
         "9ef1e40441ba739df595abddf19002d81c59fe25f4288ab0aef6c1cc3e17ea80",
     ),
-    ".local/share/agent-skills/humanizer/upstream/instructions.md": (
-        "https://raw.githubusercontent.com/blader/humanizer/9862685f575c65a8247f90369951df1b3416e3d6/SKILL.md",
-        "e8269e236bed06ed0fe4824c274112e54950b0cb46b0bafe5e1576ef7c9f93d5",
-    ),
-    ".local/share/agent-skills/humanizer/upstream/agents/openai.yaml": (
-        "https://raw.githubusercontent.com/blader/humanizer/9862685f575c65a8247f90369951df1b3416e3d6/agents/openai.yaml",
-        "9d87ff83149a04f86a372948b8ee35fa249de20923867bbc2a49304290aad736",
-    ),
-    ".local/share/agent-skills/humanizer/upstream/LICENSE": (
-        "https://raw.githubusercontent.com/blader/humanizer/9862685f575c65a8247f90369951df1b3416e3d6/LICENSE",
-        "4ac4810254ab36d45419141aeb8e69bf50652cfafe5b2dab947d06d44e5cbf96",
-    ),
 }
 EXPECTED_GATED_TARGETS = {
     ".local/share/agent-skills/PROVENANCE.md",
@@ -175,11 +160,11 @@ EXPECTED_GATED_TARGETS = {
     *(f".agents/skills/{skill_id}" for skill_id in CORE_SKILL_IDS),
     ".config/opencode/commands/handoff.md",
     ".config/opencode/commands/dotfiles.md",
-    ".config/opencode/commands/humanize.md",
     ".config/opencode/commands/unslop.md",
     ".config/opencode/commands/publish.md",
     ".config/opencode/commands/pr-watch.md",
     ".config/opencode/commands/worktree.md",
+    ".local/bin/prose-check",
 }
 OPENVIKING_EXTERNALS = {
     ".local/share/agent-skills/openviking-memory/SKILL.md": (
@@ -507,8 +492,6 @@ def validate_layout(root: Path) -> list[str]:
         canonical_root / "readonly_PROVENANCE.md",
         canonical_root / "handoff/readonly_SKILL.md",
         canonical_root / "handoff/scripts/readonly_executable_snapshot.sh",
-        canonical_root / "humanizer/readonly_SKILL.md",
-        canonical_root / "humanizer/agents/readonly_openai.yaml",
         canonical_root / "ov-experience-memory/readonly_SKILL.md",
         canonical_root / "openviking-cleanup/readonly_SKILL.md",
         canonical_root / "openviking-import/readonly_SKILL.md",
@@ -588,38 +571,17 @@ def validate_experience_adapter(root: Path) -> list[str]:
 
 
 def validate_invocation_policy(root: Path) -> list[str]:
-    """Check Humanizer manual-only policy and command safety."""
+    """Check command safety and that no retired Humanizer asset remains."""
     errors: list[str] = []
-    adapter = (
-        root / "home/dot_local/share/agent-skills/humanizer/readonly_SKILL.md"
-    ).read_text(encoding="utf-8")
-    codex = (
-        root
-        / "home/dot_local/share/agent-skills/humanizer/agents/readonly_openai.yaml"
-    ).read_text(encoding="utf-8")
-    required_adapter_lines = (
-        "user-invocable: true",
-        "disable-model-invocation: true",
-        "opencode/autoinvoke: false",
+    retired = (
+        "home/dot_local/share/agent-skills/humanizer",
+        "home/dot_agents/skills/symlink_humanizer",
+        "home/dot_config/opencode/commands/humanize.md",
     )
-    for line in required_adapter_lines:
-        if line not in adapter:
-            errors.append(f"humanizer adapter is missing {line}")
-    if "allowed-tools:" in adapter:
-        errors.append("humanizer adapter must not pre-approve tools")
-    if "allow_implicit_invocation: false" not in codex:
-        errors.append("humanizer Codex metadata allows implicit invocation")
-    if "dependencies:" in codex or "mcp" in codex.lower():
-        errors.append("humanizer Codex metadata must not declare runtime dependencies")
-
-    humanize = (
-        root / "home/dot_config/opencode/commands/humanize.md"
-    ).read_text(encoding="utf-8")
-    humanizer_position = humanize.find("Load `humanizer`")
-    unslop_position = humanize.find("load `unslop-text`")
-    if humanizer_position < 0 or unslop_position < humanizer_position:
-        errors.append("humanize command does not run Humanizer before unslop-text")
-    for command in ("dotfiles", "handoff", "humanize", "unslop", "publish", "pr-watch", "worktree"):
+    for relative in retired:
+        if (root / relative).exists():
+            errors.append(f"{relative}: Humanizer is retired; remove it")
+    for command in ("dotfiles", "handoff", "unslop", "publish", "pr-watch", "worktree"):
         text = (root / f"home/dot_config/opencode/commands/{command}.md").read_text(
             encoding="utf-8"
         )
@@ -707,7 +669,7 @@ def main() -> int:
         return 1
     print(
         "validate-agent-skills: OK - exact pins, AI gates, per-skill links, "
-        "manual Humanizer policy, and public boundary"
+        "command safety, and public boundary"
     )
     return 0
 

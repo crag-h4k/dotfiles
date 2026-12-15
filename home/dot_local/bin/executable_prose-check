@@ -1,0 +1,513 @@
+#!/usr/bin/env python3
+# home/dot_local/bin/executable_prose-check
+"""Report-only prose gate: markdownlint-cli2, the unslop-text scanner, and house rules.
+
+prose-check never edits a file. It runs the pinned unslop-text scanner unchanged,
+adds the rules that scanner leaves out, and exits 1 when anything high severity or
+a markdownlint issue remains.
+
+The rules tagged "humanizer" adapt patterns 7, 9, 14, 15, 17, 18, 21, 24, and 25 of
+blader/humanizer v3.0.0 (commit 9862685f575c65a8247f90369951df1b3416e3d6),
+Copyright (c) 2025 Siqi Chen, used under the MIT License:
+https://github.com/blader/humanizer/blob/9862685f575c65a8247f90369951df1b3416e3d6/LICENSE
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, field
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HOME = Path.home()
+SKILLS = Path(os.environ.get("PROSE_CHECK_SKILLS_DIR", HOME / ".local/share/agent-skills"))
+UNSLOP = SKILLS / "unslop-text/scripts/unslop_text_scan.py"
+CONFIG = Path(os.environ.get(
+    "PROSE_CHECK_CONFIG",
+    Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "prose-check/config.toml",
+))
+SEVERITIES = ("low", "medium", "high")
+PROFILES = ("doc", "draft", "chat")
+TEXT_SUFFIXES = {".md", ".markdown", ".mdx", ".txt", ".rst"}
+LINT_SUFFIXES = {".md", ".markdown"}
+PROSE_FENCES = {"text", "txt", "plain", "plaintext", "markdown", "md"}
+IGNORE_MARKERS = ("prose-check-ignore", "unslop-ignore")
+LINT_CONFIG_NAMES = (
+    ".markdownlint-cli2.jsonc", ".markdownlint-cli2.yaml", ".markdownlint-cli2.cjs",
+    ".markdownlint-cli2.mjs", ".markdownlint.jsonc", ".markdownlint.json",
+    ".markdownlint.yaml", ".markdownlint.yml", ".markdownlint.cjs", ".markdownlint.mjs",
+)
+HOME_LINT_CONFIGS = (".markdownlint.yaml", ".markdownlint.yml", ".markdownlint.jsonc", ".markdownlint.json")
+WRAP_WIDTH = 60
+DRAFT_LINT_SKIPS = {"MD013", "MD034"}  # drafts are pasted unwrapped, and chat tools link bare URLs
+
+
+@dataclass
+class Rule:
+    id: str
+    sev: str
+    message: str
+    pattern: re.Pattern | None = None
+    profiles: tuple = PROFILES
+    scope: str = "prose"  # "chars": code removed; "prose": code and quoted text removed
+    source: str = "house"
+
+
+@dataclass
+class Finding:
+    file: str
+    line: int
+    sev: str
+    rule: str
+    message: str
+    match: str = ""
+    source: str = "house"
+
+    def as_dict(self):
+        return self.__dict__.copy()
+
+
+@dataclass
+class Line:
+    number: int
+    raw: str
+    chars: str
+    prose: str
+    kind: str
+    quote: bool = False
+    in_fence: bool = False
+
+
+@dataclass
+class Report:
+    findings: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+    errors: list = field(default_factory=list)
+
+
+def rx(pattern, flags=re.IGNORECASE):
+    return re.compile(pattern, flags)
+
+
+HOUSE_RULES = (
+    Rule("double-hyphen", "high", "Double-hyphen aside; use parentheses or a new sentence",
+         rx(r"(?<=\w) -- (?=\w)|(?<=[a-z])--(?=[a-z])"), scope="chars"),
+    Rule("pipe", "high", "Pipe character; drafts and chat avoid pipes and tables",
+         rx(r"\|"), profiles=("draft", "chat"), scope="chars"),
+    Rule("decided-callout", "medium", "'Decided:' callout; state the decision as plain prose",
+         rx(r"^\s*(?:[-*+]\s+)?(?:\*\*|__)?Decided\s*:"), scope="chars"),
+    Rule("attribution", "high", "AI attribution footer; remove it",
+         rx(r"\b(?:Generated|Written|Drafted) (?:with|by) \[?(?:Claude|ChatGPT|Copilot|OpenCode|Codex|Gemini|AI|an AI)\b"
+            r"|^\s*Co-Authored-By:.*\b(?:Claude|Copilot|anthropic|openai|OpenCode)\b|\U0001F916"),
+         scope="chars"),
+)
+
+HUMANIZER_RULES = (
+    Rule("stacked-qualifiers", "low", "Stacked qualifiers; keep one only if the source needs it",
+         rx(r"\b(?:could|may|might|can|would) (?:potentially|possibly|arguably|conceivably)\b"
+            r"|\bit(?:'s| is) also possible\b|\bto be fair\b"
+            r"|\bin some cases,? (?:it|this|that|they) (?:may|might|could)\b"),
+         source="humanizer"),
+    Rule("vague-link", "low", "Vague association; name the actual relationship",
+         rx(r"\bin (?:association|connection) with\b"
+            r"|\b(?:is|are|was|were) (?:closely |loosely |often )?associated with\b"),
+         source="humanizer"),
+    Rule("ing-rider", "medium", "Trailing -ing clause that adds weight, not facts",
+         rx(r",\s+(?:highlighting|underscoring|emphasi[sz]ing|symboli[sz]ing|reflecting|showcasing"
+            r"|fostering|cultivating|encompassing|contributing to|ensuring)\b"),
+         source="humanizer"),
+    Rule("borrowed-authority", "medium", "Unnamed authority; cite the source or drop the claim",
+         rx(r"\b(?:experts|observers|critics|analysts|industry (?:leaders|reports|observers)) "
+            r"(?:argue|argues|say|says|believe|believes|note|notes|agree|suggest|suggests|have cited)\b"
+            r"|\bit is (?:widely|generally|commonly) (?:known|accepted|recogni[sz]ed|believed)\b"),
+         source="humanizer"),
+    Rule("copula-swap", "low", "Use is, are, or has",
+         rx(r"\b(?:serves?|served|serving|stands?|functions?|operates?) as (?:a|an|the)\b|\bboasts?\b"),
+         source="humanizer"),
+    Rule("curly-quotes", "low", "Curly quote; use straight quotes",
+         rx("[\u201c\u201d\u2018\u2019]", 0), scope="chars", source="humanizer"),
+    Rule("previous-version", "medium", "Describes the old version; document current behavior",
+         rx(r"\b(?:replaces?|replaced|replacing) the (?:previous|old|former|original|existing) "
+            r"(?:approach|version|implementation|behavior|behaviour|method|logic|code)\b"
+            r"|\b(?:this|the) (?:updated|revised|improved) (?:version|draft)\b"
+            r"|\b(?:was|were|has been|have been) (?:added|introduced|rewritten|changed) to replace\b"),
+         profiles=("doc",), source="humanizer"),
+)
+
+
+def strip_code(text):
+    out, i = [], 0
+    while i < len(text):
+        if text[i] == "`":
+            run = len(text[i:]) - len(text[i:].lstrip("`"))
+            end = text.find("`" * run, i + run)
+            if end < 0:
+                break
+            out.append(" " * (end + run - i))
+            i = end + run
+        else:
+            out.append(text[i])
+            i += 1
+    stripped = "".join(out)
+    stripped = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group(0)), stripped)
+    return re.sub(r"https?://\S+", lambda m: " " * len(m.group(0)), stripped)
+
+
+def strip_quotes(text):
+    return re.sub(r"\"[^\"]*\"|\u201c[^\u201d]*\u201d", lambda m: " " * len(m.group(0)), text)
+
+
+def classify(stripped):
+    if not stripped:
+        return "blank"
+    if re.match(r"#{1,6}\s|h[1-6]\.\s", stripped):
+        return "heading"
+    if re.match(r"(?:[-*+]|\d+[.)]|#)\s", stripped):
+        return "list"
+    if stripped.startswith("|") or stripped.startswith("<"):
+        return "structure"
+    return "prose"
+
+
+def parse_lines(text, profile):
+    lines, raw_lines = [], text.splitlines()
+    start = 0
+    if raw_lines and raw_lines[0].strip() == "---":
+        for index in range(1, len(raw_lines)):
+            if raw_lines[index].strip() == "---":
+                start = index + 1
+                break
+    fence, fence_lang = None, ""
+    for number, raw in enumerate(raw_lines, 1):
+        if number <= start:
+            continue
+        stripped = raw.strip()
+        marker = re.match(r"(`{3,}|~{3,})\s*([\w+-]*)", stripped)
+        if marker and (fence is None or stripped.startswith(fence)):
+            if fence is None:
+                fence, fence_lang = marker.group(1)[:3], marker.group(2).lower()
+            else:
+                fence, fence_lang = None, ""
+            lines.append(Line(number, raw, "", "", "blank"))
+            continue
+        prose_fence = fence is not None and profile == "draft" and fence_lang in PROSE_FENCES
+        if fence is not None and not prose_fence:
+            lines.append(Line(number, raw, "", "", "code", in_fence=True))
+            continue
+        if any(token in raw.lower() for token in IGNORE_MARKERS):
+            lines.append(Line(number, raw, "", "", "ignored", in_fence=prose_fence))
+            continue
+        quote = stripped.startswith(">")
+        body = stripped.lstrip("> ").strip() if quote else stripped
+        chars = strip_code(raw)
+        lines.append(Line(number, raw, chars, strip_quotes(chars), classify(body), quote, prose_fence))
+    return lines
+
+
+def paragraphs(lines):
+    block = []
+    for line in lines:
+        if line.kind == "prose" and not line.quote:
+            block.append(line)
+            continue
+        if block:
+            yield block
+        block = []
+    if block:
+        yield block
+
+
+def first_word(sentence):
+    match = re.match(r"[\W_]*([A-Za-z']+)", sentence)
+    return match.group(1).lower() if match else ""
+
+
+def structural_findings(path, lines, profile):
+    findings = []
+    for block in paragraphs(lines):
+        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z\"'(\[])", " ".join(line.prose.strip() for line in block))
+        run, previous = 1, None
+        for sentence in sentences:
+            word = first_word(sentence)
+            run = run + 1 if word and word == previous else 1
+            previous = word
+            if run == 3:
+                findings.append(Finding(path, block[0].number, "low", "repeated-openers",
+                                        f"Three sentences in a row open with '{word}'", source="humanizer"))
+                break
+
+    if profile == "draft":
+        in_run = False
+        for previous, current in zip(lines, lines[1:]):
+            wrapped = (previous.kind in ("prose", "list") and current.kind == "prose"
+                       and not (current.quote or previous.in_fence or current.in_fence)
+                       and current.number == previous.number + 1
+                       and len(previous.raw.rstrip()) >= WRAP_WIDTH
+                       and not re.search(r"[.!?:;)\]}\"'`]\s*$", previous.raw))
+            if wrapped and not in_run:
+                findings.append(Finding(path, current.number, "medium", "hard-wrap",
+                                        "Hard-wrapped paragraph; drafts use one line per paragraph"))
+            in_run = wrapped or (in_run and current.kind == "prose")
+
+    for index, line in enumerate(lines):
+        if line.kind != "heading":
+            continue
+        heading_words = {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", line.chars.lower())}
+        following = [item for item in lines[index + 1:] if item.kind != "blank"]
+        if len(following) < 2 or following[0].kind != "prose":
+            continue
+        candidate = following[0]
+        words = candidate.prose.split()
+        gap = following[1].number - candidate.number > 1
+        echo = {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", candidate.prose.lower())} & heading_words
+        if gap and len(words) <= 8 and re.search(r"[.!]\s*$", candidate.prose) and echo:
+            findings.append(Finding(path, candidate.number, "low", "heading-echo",
+                                    "One-line paragraph repeats its heading", source="humanizer"))
+    return findings
+
+
+def load_config(report):
+    """Return (phrase rules, allow entries) from the private config file."""
+    if not CONFIG.is_file():
+        return (), ()
+    try:
+        import tomllib
+    except ImportError:
+        report.notes.append(f"config {CONFIG}: reading it needs Python 3.11 or later")
+        return (), ()
+    try:
+        data = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        report.notes.append(f"config {CONFIG}: {error}")
+        return (), ()
+    rules, allow = [], []
+    for entry in data.get("phrase", []):
+        try:
+            rules.append(Rule("phrase", entry.get("severity", "medium"),
+                              entry.get("message", "Phrase from your prose-check config"),
+                              rx(entry["pattern"]), tuple(entry.get("profiles", PROFILES)), source="config"))
+        except (KeyError, re.error) as error:
+            report.notes.append(f"config {CONFIG}: skipped phrase {entry!r}: {error}")
+    for entry in data.get("allow", []):
+        try:
+            allow.append((entry["rule"], rx(entry["match"]) if "match" in entry else None))
+        except (KeyError, re.error) as error:
+            report.notes.append(f"config {CONFIG}: skipped allow {entry!r}: {error}")
+    return tuple(rules), tuple(allow)
+
+
+def is_allowed(finding, cli_allow, config_allow):
+    names = {finding.rule, finding.rule.removeprefix("unslop/")}
+    if names & cli_allow:
+        return True
+    return any(rule in names and (pattern is None or pattern.search(finding.match))
+               for rule, pattern in config_allow)
+
+
+def dash_rules(unslop_used):
+    if unslop_used:
+        return (Rule("en-dash", "high", "En dash; use a hyphen for a range, or a comma or a period",
+                     rx(r"(?<=\S)\u2013(?=\S)", 0), scope="chars"),)
+    return (
+        Rule("em-dash", "high", "Em dash; use a comma or a period", rx("\u2014", 0), scope="chars"),
+        Rule("en-dash", "high", "En dash; use a hyphen for a range, or a comma or a period",
+             rx("\u2013", 0), scope="chars"),
+    )
+
+
+def line_findings(path, lines, rules, profile):
+    findings = []
+    for line in lines:
+        if line.kind in ("blank", "code", "ignored"):
+            continue
+        for rule in rules:
+            if profile not in rule.profiles or (rule.scope == "prose" and line.quote):
+                continue
+            match = rule.pattern.search(line.chars if rule.scope == "chars" else line.prose)
+            if match:
+                findings.append(Finding(path, line.number, rule.sev, rule.id, rule.message,
+                                        match.group(0).strip()[:60], rule.source))
+    return findings
+
+
+def prose_fence_shadow(lines, total):
+    shadow = [""] * total
+    found = False
+    for line in lines:
+        if line.in_fence and line.kind not in ("code", "ignored"):
+            shadow[line.number - 1] = line.raw
+            found = True
+    return "\n".join(shadow) + "\n" if found else None
+
+
+def run_unslop(target, display, severity, report, workdir):
+    try:
+        result = subprocess.run([sys.executable, str(UNSLOP), str(target), "--json", "--severity", severity],
+                                capture_output=True, text=True, timeout=120, cwd=workdir)
+        data = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        report.errors.append(f"unslop-text scanner failed on {display}: {error}")
+        return []
+    return [Finding(display, item["line"], item["sev"], f"unslop/{item['rule']}", item["label"],
+                    item.get("match", ""), "unslop-text") for item in data.get("findings", [])]
+
+
+def git_root(directory):
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")}
+    try:
+        result = subprocess.run(["git", "-C", str(directory), "rev-parse", "--show-toplevel"],
+                                capture_output=True, text=True, timeout=30, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return directory
+    return Path(result.stdout.strip()) if result.returncode == 0 else directory
+
+
+def lint_command(path, lint_config):
+    root = git_root(path.parent)
+    command = ["markdownlint-cli2"]
+    if lint_config:
+        command += ["--config", str(Path(lint_config).expanduser().resolve())]
+    elif not any((root / name).exists() for name in LINT_CONFIG_NAMES):
+        home_config = next((HOME / name for name in HOME_LINT_CONFIGS if (HOME / name).is_file()), None)
+        if home_config:
+            command += ["--config", str(home_config)]
+    return command + [os.path.relpath(path, root)], root
+
+
+def run_markdownlint(path, display, profile, lint_config, report):
+    if not shutil.which("markdownlint-cli2"):
+        if "markdownlint-cli2 not found; lint skipped" not in report.notes:
+            report.notes.append("markdownlint-cli2 not found; lint skipped")
+        return []
+    command, root = lint_command(path, lint_config)
+    before = path.read_bytes()
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=120, cwd=root)
+    except (OSError, subprocess.SubprocessError) as error:
+        report.errors.append(f"markdownlint-cli2 failed on {display}: {error}")
+        return []
+    findings = []
+    if path.read_bytes() != before:
+        path.write_bytes(before)
+        findings.append(Finding(display, 1, "high", "lint-fix-reverted",
+                                "markdownlint config enables fix; prose-check restored the file", source="markdownlint"))
+    if result.returncode not in (0, 1):
+        report.errors.append(f"markdownlint-cli2 exited {result.returncode} on {display}: "
+                            f"{(result.stderr or result.stdout).strip()[:200]}")
+    pattern = re.compile(r"^(?P<file>.+?):(?P<line>\d+)(?::\d+)?\s+(?:error\s+|warning\s+)?"
+                         r"(?P<rule>MD\d+)/\S+\s+(?P<message>.*)$")
+    for output_line in (result.stdout + result.stderr).splitlines():
+        match = pattern.match(output_line.strip())
+        if not match or (profile == "draft" and match["rule"] in DRAFT_LINT_SKIPS):
+            continue
+        findings.append(Finding(display, int(match["line"]), "high", match["rule"], match["message"],
+                                source="markdownlint"))
+    return findings
+
+
+def collect_paths(arguments):
+    paths = []
+    for argument in arguments:
+        path = Path(argument).expanduser()
+        if path.is_dir():
+            for child in sorted(path.rglob("*")):
+                hidden = any(part.startswith(".") or part == "node_modules" for part in child.relative_to(path).parts)
+                if child.is_file() and child.suffix.lower() in TEXT_SUFFIXES and not hidden:
+                    paths.append(child)
+        else:
+            paths.append(path)
+    return paths
+
+
+def check_file(path, display, args, phrase_rules, report, workdir):
+    path = path.resolve()
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        report.errors.append(f"{display}: unreadable: {error}")
+        return
+    unslop_used = not args.no_unslop and UNSLOP.is_file()
+    lines = parse_lines(text, args.profile)
+    rules = dash_rules(unslop_used) + HOUSE_RULES + HUMANIZER_RULES + phrase_rules
+    report.findings += line_findings(display, lines, rules, args.profile)
+    report.findings += structural_findings(display, lines, args.profile)
+    if unslop_used:
+        report.findings += run_unslop(path, display, args.severity, report, workdir)
+        shadow = prose_fence_shadow(lines, len(text.splitlines()))
+        if shadow:
+            shadow_path = Path(workdir) / f"fences-{abs(hash(display))}{path.suffix or '.md'}"
+            shadow_path.write_text(shadow, encoding="utf-8")
+            report.findings += run_unslop(shadow_path, display, args.severity, report, workdir)
+    lint = args.profile != "chat" and not args.no_lint and path.suffix.lower() in LINT_SUFFIXES
+    if lint:
+        report.findings += run_markdownlint(path, display, args.profile, args.lint_config, report)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="prose-check",
+        description="Report prose problems without editing: markdownlint-cli2, the unslop-text "
+                    "scanner, and house rules. Exit 1 on any high finding.")
+    parser.add_argument("paths", nargs="+", help="files or directories; - reads stdin")
+    parser.add_argument("-p", "--profile", choices=PROFILES, default="doc",
+                        help="doc (default), draft (message to send), or chat (no lint)")
+    parser.add_argument("--severity", choices=SEVERITIES, default="medium",
+                        help="lowest severity to report (default: medium)")
+    parser.add_argument("--allow", action="append", default=[], metavar="RULE",
+                        help="suppress a rule id, for example pipe or MD013; repeatable")
+    parser.add_argument("--lint-config", help="markdownlint config to pass to markdownlint-cli2")
+    parser.add_argument("--no-lint", action="store_true", help="skip markdownlint-cli2")
+    parser.add_argument("--no-unslop", action="store_true", help="skip the unslop-text scanner")
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    args = parser.parse_args(argv)
+
+    report = Report()
+    phrase_rules, config_allow = load_config(report)
+    if not args.no_unslop and not UNSLOP.is_file():
+        report.notes.append(f"unslop-text scanner not found at {UNSLOP}; using built-in dash rules")
+    with tempfile.TemporaryDirectory(prefix="prose-check-") as workdir:
+        for path in collect_paths(args.paths):
+            if str(path) == "-":
+                stdin_path = Path(workdir) / "stdin.md"
+                stdin_path.write_text(sys.stdin.read(), encoding="utf-8")
+                check_file(stdin_path, "<stdin>", args, phrase_rules, report, workdir)
+            elif path.is_file():
+                check_file(path, str(path), args, phrase_rules, report, workdir)
+            else:
+                report.errors.append(f"{path}: not found")
+
+    floor = SEVERITIES.index(args.severity)
+    cli_allow = set(args.allow)
+    shown = sorted(
+        {(f.file, f.line, f.rule, f.match): f for f in report.findings
+         if SEVERITIES.index(f.sev) >= floor and not is_allowed(f, cli_allow, config_allow)}.values(),
+        key=lambda f: (f.file, f.line, -SEVERITIES.index(f.sev), f.rule))
+    counts = {sev: sum(1 for f in shown if f.sev == sev) for sev in SEVERITIES}
+    failed = counts["high"] > 0 or bool(report.errors)
+
+    if args.json:
+        print(json.dumps({"profile": args.profile, "counts": counts, "errors": report.errors,
+                          "notes": report.notes, "findings": [f.as_dict() for f in shown]}, indent=1))
+    else:
+        for f in shown:
+            suffix = f" [{f.match}]" if f.match else ""
+            print(f"{f.file}:{f.line}: {f.sev} {f.rule}: {f.message}{suffix}")
+        for note in report.notes:
+            print(f"prose-check: note: {note}", file=sys.stderr)
+        for error in report.errors:
+            print(f"prose-check: error: {error}", file=sys.stderr)
+        summary = ", ".join(f"{counts[sev]} {sev}" for sev in reversed(SEVERITIES) if counts[sev])
+        if report.errors:
+            summary = ", ".join(filter(None, (summary, f"{len(report.errors)} error(s)")))
+        print(f"prose-check: {summary or 'clean'} (profile {args.profile})")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

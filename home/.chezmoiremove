@@ -44,3 +44,14 @@ Library/LaunchAgents/io.github.crag-h4k.dotfiles.ghostty.plist
 {{     end -}}
 {{   end -}}
 {{ end -}}
+{{/* Humanizer is retired; prose-check carries its detectable rules. Remove the
+     managed store copy and the /humanize command. Remove the Agent Skills entry
+     only when it is a symlink, the shape this repo managed; a real directory a
+     user keeps under that name stays. */}}
+.local/share/agent-skills/humanizer
+.config/opencode/commands/humanize.md
+{{ with lstat (joinPath .chezmoi.destDir ".agents/skills/humanizer") -}}
+{{   if eq .type "symlink" -}}
+.agents/skills/humanizer
+{{   end -}}
+{{ end -}}

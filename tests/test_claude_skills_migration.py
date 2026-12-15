@@ -127,18 +127,6 @@ class ClaudeSkillsMigrationTest(unittest.TestCase):
 
         self.assertEqual((root / "skills").readlink(), Path("../elsewhere"))
 
-    def test_humanizer_manifest_moves_outside_skill_discovery(self) -> None:
-        source = self.home / ".local/share/agent-skills/humanizer/upstream/SKILL.md"
-        source.parent.mkdir(parents=True)
-        source.write_text("upstream instructions\n")
-
-        plan = MIGRATION.humanizer_instructions_plan(self.home)
-        self.assertEqual(plan, [("move", source, source.with_name("instructions.md"))])
-        MIGRATION.apply(plan)
-
-        self.assertFalse(source.exists())
-        self.assertEqual(source.with_name("instructions.md").read_text(), "upstream instructions\n")
-
     def test_pre_apply_hook_migrates_before_chezmoi_writes_the_root_link(self) -> None:
         repo = self.home.parent / "repo"
         source = repo / "home"
