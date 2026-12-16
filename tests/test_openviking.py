@@ -96,6 +96,9 @@ class OpenVikingTest(unittest.TestCase):
                 self.assertEqual(config["server"]["auth_mode"], "api_key")
                 self.assertEqual(config["server"]["agent_evolution"], {"enabled": True})
                 self.assertEqual(config["storage"]["workspace"], "./data")
+                if name.startswith("copilot"):
+                    self.assertEqual(config["vlm"]["model"], "github_copilot/gemini-3.8-flash")
+                    self.assertEqual(config["vlm"]["max_tokens"], 16384)
                 if name not in ("openai", "copilot"):
                     self.assertEqual(config["embedding"]["dense"]["dimension"], 768)
                     self.assertEqual(config["embedding"]["max_concurrent"], 1)
@@ -110,7 +113,7 @@ class OpenVikingTest(unittest.TestCase):
     def test_copilot_profile_does_not_require_local_ollama_or_migrate_existing_vectors(self):
         self.init("copilot")
         config = self.ctl.private_json(self.ctl.PRIVATE / "ov.conf")
-        self.assertEqual(config["vlm"]["model"], "github_copilot/gpt-6-luna")
+        self.assertEqual(config["vlm"]["model"], "github_copilot/gemini-3.8-flash")
         self.assertEqual(config["embedding"]["dense"]["model"], "github_copilot/text-embedding-3-small")
         self.assertEqual(config["embedding"]["dense"]["dimension"], 1536)
         self.init("copilot-ollama")
