@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.10.0](https://github.com/crag-h4k/dotfiles/compare/v1.9.0...v1.10.0) (2026-12-16)
+
+
+### Features
+
+* **agent-skills:** add prose-check and retire Humanizer ([#184](https://github.com/crag-h4k/dotfiles/issues/184)) ([1922ea7](https://github.com/crag-h4k/dotfiles/commit/1922ea7344211668744c40655041d778eb2331b0))
+* **opencode:** order session tabs by recent activity ([#183](https://github.com/crag-h4k/dotfiles/issues/183)) ([13034c6](https://github.com/crag-h4k/dotfiles/commit/13034c60004c9b4f76e5d71edfbee57c0bcb3e3a))
+
+
+### Bug Fixes
+
+* **openviking:** default the Copilot starters to Gemini 3.8 Flash extraction ([#186](https://github.com/crag-h4k/dotfiles/issues/186)) ([77cf5bc](https://github.com/crag-h4k/dotfiles/commit/77cf5bc678113808f26f57929a5302fd759c9d14))
+* **tests:** keep real chezmoi applies offline ([#187](https://github.com/crag-h4k/dotfiles/issues/187)) ([98c547b](https://github.com/crag-h4k/dotfiles/commit/98c547bfcb418d9df061e84f3f0f6d4f5c76e495))
+
 ## [1.9.0](https://github.com/crag-h4k/dotfiles/compare/v1.8.0...v1.9.0) (2026-12-12)
 
 
