@@ -41,14 +41,27 @@ async function verifyWorkflowAgents(ts, sourcePath) {
     },
   })
   const agents = { auto: {}, yolo: {} }
-  const sessions = { amber: { agent: "yolo" }, control: { agent: "build" } }
+  const sessions = {
+    amber: { agent: "yolo" },
+    control: { agent: "build" },
+    scout: { agent: "general", parentID: "amber" },
+    deep: { agent: "explore", parentID: "scout" },
+    guarded: { agent: "general", parentID: "control" },
+    orphan: { agent: "general", parentID: "missing" },
+    loop: { agent: "general", parentID: "loop" },
+    broken: { agent: "general", parentID: "boom" },
+  }
+  const inherits = new Set(["amber", "scout", "deep"])
   let onContext
   let evaluate
   await module.exports.default.setup({
     agent: { transform: (callback) => callback({ update: (id, change) => change(agents[id]) }) },
     session: {
       hook: (name, callback) => { assert.equal(name, "context"); onContext = callback },
-      get: ({ sessionID }) => sessions[sessionID],
+      get: ({ sessionID }) => {
+        if (sessionID === "boom") throw new Error("lookup failed")
+        return sessions[sessionID]
+      },
     },
     permission: { hook: (name, callback) => { assert.equal(name, "evaluate"); evaluate = callback } },
   })
@@ -64,8 +77,16 @@ async function verifyWorkflowAgents(ts, sourcePath) {
   for (const sessionID of Object.keys(sessions)) {
     const check = { sessionID, action: "edit", resources: ["example.txt"], effect: "ask" }
     await evaluate(check)
-    assert.equal(check.effect, sessionID === "amber" ? "allow" : "ask")
+    assert.equal(check.effect, inherits.has(sessionID) ? "allow" : "ask")
   }
+  for (const effect of ["deny", "allow"]) {
+    const check = { agent: "general", sessionID: "scout", action: "shell", resources: ["ls"], effect }
+    await evaluate(check)
+    assert.equal(check.effect, effect)
+  }
+  const child = { agent: "devsecops-cloud-engineer", sessionID: "scout", action: "edit", resources: ["a.txt"], effect: "ask" }
+  await evaluate(child)
+  assert.equal(child.effect, "allow")
   for (const agent of ["build", "plan", "auto", "yolo", "build"]) {
     const system = [{ type: "text", text: "Provider instructions" }]
     onContext({ agent, system })
@@ -83,7 +104,9 @@ async function verifySessionWorkflowPlugin(ts, sourcePath, workflow) {
   const sessions = new Map([
     ["recent", { id: "recent", agent: "build" }],
     ["unread", { id: "unread", agent: "build" }],
+    ["child", { id: "child", agent: "general" }],
   ])
+  const roots = new Map([["child", "recent"]])
   let route = { type: "session", sessionID: "recent" }
   let commands
   const handlers = {}
@@ -92,7 +115,7 @@ async function verifySessionWorkflowPlugin(ts, sourcePath, workflow) {
   const context = {
     data: {
       on: (type, handler) => { handlers[type] = handler; return () => {} },
-      session: { invalidate: () => {}, root: (id) => id },
+      session: { invalidate: () => {}, root: (id) => roots.get(id) ?? id },
     },
     client: {
       session: {
@@ -129,12 +152,19 @@ async function verifySessionWorkflowPlugin(ts, sourcePath, workflow) {
   handlers["permission.asked"]({ data: { sessionID: "recent", id: "request", action: "edit" } })
   for (let n = 0; n < 20 && !replies.length; n++) await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(replies.map((reply) => ({ ...reply })), [{ sessionID: "recent", requestID: "request", decision: "once" }])
+  handlers["permission.asked"]({ data: { sessionID: "child", id: "sub", action: "edit" } })
+  for (let n = 0; n < 20 && replies.length < 2; n++) await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(replies.at(-1) && { ...replies.at(-1) }, { sessionID: "child", requestID: "sub", decision: "once" })
+  handlers["permission.asked"]({ data: { sessionID: "child", id: "subform", action: "question" } })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(replies.length, 2, "a subagent question form is never auto answered")
   handlers["permission.asked"]({ data: { sessionID: "recent", id: "form", action: "question" } })
   handlers["permission.asked"]({ data: { sessionID: "unread", id: "other", action: "edit" } })
   sessions.get("recent").agent = "plan"
   handlers["permission.asked"]({ data: { sessionID: "recent", id: "plan", action: "edit" } })
+  handlers["permission.asked"]({ data: { sessionID: "child", id: "subplan", action: "edit" } })
   await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(replies.length, 1)
+  assert.equal(replies.length, 2, "a subagent under a non-Auto root is not auto approved")
   sessions.get("recent").agent = "auto"
   await run("dotfiles.mode.cycle")
   assert.equal(sessions.get("recent").agent, "yolo")
@@ -143,7 +173,7 @@ async function verifySessionWorkflowPlugin(ts, sourcePath, workflow) {
   assert.equal(sessions.get("recent").agent, "build")
   handlers["permission.asked"]({ data: { sessionID: "recent", id: "manual", action: "edit" } })
   await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(replies.length, 1)
+  assert.equal(replies.length, 2)
 
   sessions.get("recent").agent = "auto"
   let finishApproval

@@ -397,7 +397,7 @@ native bindings survive apply.
 Auto is a primary agent with a red identity pill; Ricer remains available as
 a subagent rather than occupying a slot in this cycle. While a terminal client
 is open, Auto mirrors native `--auto`: it replies once to pending permission asks,
-never to configured denials or question forms. The explicit `question` decision
+including a subagent's, never to configured denials or question forms. The explicit `question` decision
 before Git writes remains required. Auto is stored as the session's agent,
 but its permission handler needs an attached terminal client. Do not launch
 that client with the global `--auto` flag when using the per-session cycle.
@@ -408,8 +408,12 @@ them, including when no terminal is attached. Configured denials, hard policies
 and host permissions still apply. For work you've authorized, YOLO skips the
 dotfiles confirmation questions for Git writes, commit messages and Terraform
 apply/destroy. You still decide changes of scope and answer questions about the
-task. Switching back to Build restores Build's rules; other sessions and
-subagents keep their own modes.
+task. A subagent follows its root session's mode. Under YOLO or Auto it
+inherits the allowance for permission requests, so a background subagent does
+not stall waiting for an approval. Under Build or Plan it keeps its own agent's
+rules. The Git and Terraform confirmation exception stays with the primary
+agent. Switching back to Build restores Build's rules; other sessions keep
+their own modes.
 
 `<leader>t` opens the built-in session list. Session tabs follow activity order
 from the attention-tabs plugin; set its `order` option to `"default"` for

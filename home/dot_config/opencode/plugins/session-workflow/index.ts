@@ -1,5 +1,7 @@
 import { Agent, Plugin } from "@opencode/plugin"
 
+type SessionLike = { agent?: string; parentID?: string } | undefined
+
 export default Plugin.define({
   id: "dotfiles.session-workflow",
   async setup(context) {
@@ -7,10 +9,29 @@ export default Plugin.define({
       editor.update("auto", (agent) => { agent.name = Agent.Name.make("Auto") })
       editor.update("yolo", (agent) => { agent.name = Agent.Name.make("YOLO") })
     })
+    const lookup = async (sessionID: string): Promise<SessionLike> => {
+      try {
+        return await context.session.get({ sessionID })
+      } catch {
+        return undefined
+      }
+    }
+    // A subagent session carries its own agent, so it never reads as YOLO. It
+    // inherits the policy when an ancestor session is YOLO. A failed lookup
+    // means no inheritance.
+    const underYolo = async (session: SessionLike) => {
+      let current = session
+      for (let depth = 0; current?.parentID && depth < 16; depth++) {
+        current = await lookup(current.parentID)
+        if (current?.agent === "yolo") return true
+      }
+      return false
+    }
     await context.permission.hook("evaluate", async (event) => {
       if (event.effect !== "ask") return
-      const agent = event.agent ?? (await context.session.get({ sessionID: event.sessionID })).agent
-      if (agent === "yolo") event.effect = "allow"
+      const session = await lookup(event.sessionID)
+      const agent = event.agent ?? session?.agent
+      if (agent === "yolo" || (await underYolo(session))) event.effect = "allow"
     })
     await context.session.hook("context", ({ agent, system }) => {
       if (agent === "yolo") system.push({

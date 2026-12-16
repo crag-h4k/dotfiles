@@ -106,7 +106,13 @@ places.
   failed approval from a timer in a second event subscriber.
   YOLO's server-side `permission.hook("evaluate")` changes only an `ask` for
   the acting YOLO agent. A wildcard allow on the agent would override
-  configured denials and still lose to a later session rule. Never save an
+  configured denials and still lose to a later session rule. A child session
+  inherits the allowance when an ancestor session, found by following
+  `parentID`, is YOLO. The walk is capped, and a failed lookup means no
+  inheritance. The ancestor check never applies to a top-level session that
+  names another agent. The terminal plugin resolves an Auto approval from the
+  root session the same way, through `data.session.root`, and keeps the
+  session's own agent when that lookup fails. Never save an
   approval or answer a question form here. The server context hook identifies
   YOLO only on its own turns, so the Git/Terraform confirmation exception
   follows the selected agent without replacing the provider's base prompt.
