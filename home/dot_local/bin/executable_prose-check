@@ -44,6 +44,7 @@ VOICE_PROFILES = ("draft", "chat")
 VOICE_MIN_WORDS = 75
 VOICE_WINDOW_WORDS = 200
 VOICE_Z = 2.5
+VOICE_MAX_AGE_DAYS = 30
 SEVERITIES = ("low", "medium", "high")
 PROFILES = ("doc", "draft", "chat")
 TEXT_SUFFIXES = {".md", ".markdown", ".mdx", ".txt", ".rst"}
@@ -555,6 +556,13 @@ def load_voice(path, report):
     return data
 
 
+def voice_age_days(baseline):
+    try:
+        return (date.today() - date.fromisoformat(baseline["created"])).days
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def voice_findings(display, lines, baseline):
     findings, cap = [], baseline["sentence_cap"]
     for line in lines:
@@ -700,6 +708,10 @@ def backend_context(args, report):
     wanted = args.voice or (args.profile in VOICE_PROFILES and not args.no_voice)
     if wanted and args.voice_file.is_file():
         voice = load_voice(args.voice_file, report)
+        age = voice_age_days(voice)
+        if age is not None and age > VOICE_MAX_AGE_DAYS:
+            report.notes.append(f"voice baseline {args.voice_file} is {age} days old; "
+                                "recalibrate it with prose-check --calibrate")
     elif args.voice:
         report.notes.append(f"no voice baseline at {args.voice_file}; run prose-check --calibrate first")
     return {"phrases": phrases, "allow": allow, "vale": vale, "voice": voice}

@@ -367,7 +367,9 @@ A check uses `voice-<profile>.json` when it exists, then `voice.json`, and
 `--voice-file` overrides both. `$PROSE_CHECK_VOICE` moves `voice.json`; the
 per-profile files are read from the same directory. Each baseline keeps numbers,
 not your text: for each measure, the median and the median absolute deviation
-across windows of about 200 words.
+across windows of about 200 words. A baseline more than 30 days old adds a note
+to every voice check asking you to recalibrate; the note never changes the exit
+code.
 
 The measures cover length, pacing, and tone: median and 90th-percentile sentence
 length, the share of fragments (4 words or fewer) and of sentences over 25 words,

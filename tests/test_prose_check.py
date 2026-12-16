@@ -325,6 +325,19 @@ class ProseCheckTest(unittest.TestCase):
         _, fallback = self.run_cli(str(path), "--no-lint", "--profile", "draft")
         self.assertIn("voice-long-sentence", {f["rule"] for f in fallback["findings"]})
 
+    def test_a_stale_baseline_is_a_reminder_note(self):
+        self.calibrate([SHORT_SENTENCES] * 60, "-p", "chat")
+        path = self.write("stale.md", SHORT_SENTENCES)
+        _, fresh = self.run_cli(str(path), "--profile", "chat")
+        self.assertFalse(any("days old" in note for note in fresh["notes"]))
+        baseline_file = self.root / "voice-chat.json"
+        baseline = json.loads(baseline_file.read_text(encoding="utf-8"))
+        baseline["created"] = "2020-01-01"
+        baseline_file.write_text(json.dumps(baseline), encoding="utf-8")
+        code, stale = self.run_cli(str(path), "--profile", "chat")
+        self.assertEqual(code, 0)
+        self.assertTrue(any("voice-chat.json is" in note and "days old" in note for note in stale["notes"]))
+
     def test_calibrate_writes_a_baseline_without_copying_text(self):
         self.assertEqual(self.calibrate([SHORT_SENTENCES] * 60), 0)
         baseline = json.loads(self.cli.VOICE.read_text())
