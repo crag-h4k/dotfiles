@@ -22,6 +22,14 @@ MIGRATION = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MIGRATION)
 
 GIT_ENVIRONMENT = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE")
+# Keep real applies offline: skip the archive external chezmoi downloads to
+# list, and send any other download to a closed port so it fails fast.
+OFFLINE_ENVIRONMENT = {
+    "DOTFILES_TEST_SKIP_ARCHIVES": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:9",
+    "HTTP_PROXY": "http://127.0.0.1:9",
+    "NO_PROXY": "127.0.0.1,localhost",
+}
 
 
 class ClaudeSkillsMigrationTest(unittest.TestCase):
@@ -421,6 +429,7 @@ class ClaudeSkillsMigrationTest(unittest.TestCase):
             "XDG_DATA_HOME": str(home / ".local/share"),
             "XDG_CACHE_HOME": str(home / ".cache"),
             "XDG_STATE_HOME": str(home / ".local/state"),
+            **OFFLINE_ENVIRONMENT,
         })
         environment.pop("DOTFILES_MIGRATE_CLAUDE_SKILLS", None)
         return subprocess.run(
@@ -535,6 +544,7 @@ class ClaudeSkillsMigrationTest(unittest.TestCase):
                     "XDG_DATA_HOME": str(home / ".local/share"),
                     "XDG_CACHE_HOME": str(home / ".cache"),
                     "XDG_STATE_HOME": str(home / ".local/state"),
+                    **OFFLINE_ENVIRONMENT,
                 })
                 environment.pop("DOTFILES_MIGRATE_CLAUDE_SKILLS", None)
 

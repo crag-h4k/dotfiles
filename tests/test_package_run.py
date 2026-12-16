@@ -18,6 +18,14 @@ from unittest.mock import patch
 
 
 REPO = Path(__file__).resolve().parents[1]
+# Keep real applies offline: skip the archive external chezmoi downloads to
+# list, and send any other download to a closed port so it fails fast.
+OFFLINE_ENVIRONMENT = {
+    "DOTFILES_TEST_SKIP_ARCHIVES": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:9",
+    "HTTP_PROXY": "http://127.0.0.1:9",
+    "NO_PROXY": "127.0.0.1,localhost",
+}
 
 
 class PackageRunTest(unittest.TestCase):
@@ -25,7 +33,10 @@ class PackageRunTest(unittest.TestCase):
         # Git hooks export repository paths that override the fixture's cwd.
         self.enterContext(patch.dict(
             os.environ,
-            {key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+            {
+                **{key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+                **OFFLINE_ENVIRONMENT,
+            },
             clear=True,
         ))
         self.temp = tempfile.TemporaryDirectory()
@@ -163,7 +174,7 @@ class PackageRunTest(unittest.TestCase):
             "init",
         ]
         if apply:
-            command.append("--apply")
+            command.extend(["--apply", "--exclude=externals"])
         command.extend(["--config-path", str(generated), "--no-tty"])
         return subprocess.run(
             command,
@@ -359,6 +370,7 @@ class PackageRunTest(unittest.TestCase):
                 "--destination",
                 str(destination),
                 "apply",
+                "--exclude=externals",
             ],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -391,7 +403,7 @@ class PackageRunTest(unittest.TestCase):
         (self.repo / ".git").mkdir(exist_ok=True)
         update_env = {**plain_env, "PATH": f"{stubs}:{plain_env['PATH']}"}
         updated = subprocess.run(
-            [*plain.args[:-1], "update"],
+            [*plain.args[:-2], "update", "--exclude=externals"],
             stdin=subprocess.DEVNULL, capture_output=True, env=update_env,
             text=True, timeout=30, check=False,
         )

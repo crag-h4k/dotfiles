@@ -36,6 +36,10 @@ setup() {
     GIT_INDEX_VERSION GIT_CONFIG_PARAMETERS
   unset DOTFILES_WORKTREES_DIR DOTFILES_AGENTS_DIR DOTFILES_NO_TUI DOTFILES_PACKAGE_UPDATE \
     DOTFILES_ASSUME_YES DOTFILES_PALETTE
+  # Keep applies offline: skip the archive external chezmoi downloads to list,
+  # and send any other download to a closed port so it fails fast.
+  export DOTFILES_TEST_SKIP_ARCHIVES=1 HTTPS_PROXY=http://127.0.0.1:9 \
+    HTTP_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost
   TEST_HOME="${BATS_TEST_TMPDIR}/home"
   CONFIG="${BATS_TEST_TMPDIR}/chezmoi.toml"
   mkdir -p "$TEST_HOME"
