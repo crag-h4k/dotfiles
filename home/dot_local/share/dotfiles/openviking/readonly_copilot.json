@@ -22,9 +22,9 @@
   },
   "vlm": {
     "provider": "litellm",
-    "model": "github_copilot/gpt-6-luna",
+    "model": "github_copilot/gemini-3.8-flash",
     "max_concurrent": 1,
-    "max_tokens": 4096,
+    "max_tokens": 16384,
     "max_retries": 1,
     "timeout": 120,
     "extra_request_body": { "reasoning": { "effort": "none" } }

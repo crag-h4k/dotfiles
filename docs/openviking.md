@@ -57,7 +57,7 @@ own foreground terminal:
 ~/.local/bin/openvikingctl setup
 ```
 
-The default `copilot` starter uses GPT-6 Luna extraction and Copilot's
+The default `copilot` starter uses Gemini 3.8 Flash extraction and Copilot's
 `text-embedding-3-small` embeddings. It needs a Copilot account with access to
 both models, but no local model server or model downloads. Content sent for
 extraction and embeddings leaves the machine; storage and the authenticated
@@ -66,19 +66,38 @@ OpenViking listener remain local.
 The extraction model is not interchangeable. OpenViking's extraction loop wants
 its operations in one exact format, and a model that follows it loosely stores
 nothing. In isolated runs on synthetic sessions, GPT-6 Luna extracted memories on
-OpenViking 0.5.1.1 and 0.5.2, and Gemini 3.8 Flash did on 0.5.1.1 and 0.5.8.
-Claude Haiku 5.5 failed to parse in the default format on 0.5.1.1 and 0.5.2.
-With `memory.extraction_output_format` set to `json` (an upstream key with no
-documentation) it finished as completed with nothing stored. Claude Sonnet 5.5
-also stored nothing on 0.5.1.1. Test a new model on a synthetic session and read
-the commit's `memory_diff.json` before trusting it, because a task can report
-completed after extracting nothing.
+OpenViking 0.5.1.1, 0.5.2, and 0.5.7, and Gemini 3.8 Flash did on 0.5.1.1, 0.5.7,
+and 0.5.8. Claude Haiku 5.5 never did. It writes a generic `sdk.create()` call
+instead of the per-type methods the protocol defines. On 0.5.1.1 and 0.5.2 that
+fails to parse and the task fails. On 0.5.7 the same failure is logged as
+`memory operations parse exhausted; returning empty result` and the task reports
+completed. With `memory.extraction_output_format` set to `json` (an upstream key
+with no documentation) Haiku finished as completed with nothing stored on every
+version tested. Claude Sonnet 5.5 also stored nothing on 0.5.1.1. Test a new
+model on a synthetic session and read the commit's `memory_diff.json` before
+trusting it, because a task can report completed after extracting nothing.
 
-Luna's Copilot route can reject some security-related prompts with a
-content-policy error, and that extraction writes no memory. OpenViking's failover
-(`vlm.credentials` and `vlm.backup`) switches on transient, rate-limit,
-authentication, quota, and missing-model errors, not on a content-policy
-rejection, so a backup model does not cover it.
+Gemini 3.8 Flash spends 2,000 to 3,500 reasoning tokens per extraction even with
+`reasoning.effort` set to `none`, and they count against `vlm.max_tokens`. At a
+4096 cap, longer sessions stop with `finish_reason='length'` and store nothing,
+so both Copilot starters set 16384. With that cap on 0.5.7, it stored memories
+from three of four replayed work sessions; the fourth completed with none.
+
+The starters used GPT-6 Luna before Gemini. Luna's Copilot route can reject some
+security-related prompts with a content-policy error, and that extraction writes
+no memory. OpenViking's failover (`vlm.credentials` and `vlm.backup`) switches on
+transient, rate-limit, authentication, quota, and missing-model errors, not on a
+content-policy rejection, so a backup model does not cover it. Gemini 3.8 Flash
+returned no content-policy errors on the same replays, including a session Luna
+had rejected. Daily use from 2026-12-03 to 2026-12-16, on 0.5.1.1 and then
+0.5.8, logged none either, and extraction kept storing memories. The trade-off
+is price: Copilot lists Gemini 3.8 Flash at 7.5 times Luna's per-token rate.
+
+Setup never replaces an existing model, so an install made before the switch
+keeps Luna. To move it, set `vlm.model` to `github_copilot/gemini-3.8-flash` and
+`vlm.max_tokens` to `16384` in the private `ov.conf`, then run
+`openvikingctl probe-models` and `openvikingctl restart`. To keep Luna on a new
+install, make the reverse edit and put `vlm.max_tokens` back to `4096`.
 
 Setup creates private configs only when absent, walks through the separate
 Copilot device login, probes both models, starts the user service, and provisions
@@ -149,7 +168,7 @@ that training ran.
 Extraction and embeddings are independent choices. Starter profiles include:
 
 - `copilot-ollama`: Copilot extraction through LiteLLM, local Nomic embeddings.
-- `copilot`: GPT-6 Luna extraction and Copilot embeddings; no Ollama dependency.
+- `copilot`: Gemini 3.8 Flash extraction and Copilot embeddings; no Ollama dependency.
 - `ollama`: local Qwen extraction and local Nomic embeddings.
 - `openai`: OpenAI API-key extraction and embeddings.
 - `codex-ollama`: native Codex OAuth extraction and local Nomic embeddings.
