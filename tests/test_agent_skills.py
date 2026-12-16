@@ -85,13 +85,10 @@ class LayoutRejectionTests(unittest.TestCase):
         claude_root.mkdir(parents=True)
         (claude_root / "symlink_skills").write_text("../.agents/skills\n", encoding="utf-8")
         canonical = root / "home/dot_local/share/agent-skills"
-        (canonical / "humanizer/agents").mkdir(parents=True)
         (canonical / "handoff/scripts").mkdir(parents=True)
         (canonical / "readonly_PROVENANCE.md").touch()
         (canonical / "handoff/readonly_SKILL.md").touch()
         (canonical / "handoff/scripts/readonly_executable_snapshot.sh").touch()
-        (canonical / "humanizer/readonly_SKILL.md").touch()
-        (canonical / "humanizer/agents/readonly_openai.yaml").touch()
         (canonical / "ov-experience-memory/readonly_SKILL.md").parent.mkdir()
         (canonical / "ov-experience-memory/readonly_SKILL.md").touch()
         (canonical / "openviking-cleanup").mkdir()

@@ -187,7 +187,14 @@ repos:
         entry: python3 -m unittest tests/test_agent_skills.py
         language: system
         pass_filenames: false
-        files: ^((.*/)?AGENTS\.md|docs/agent-(skills|guidance)\.md|home/(dot_zshenv\.tmpl|\.chezmoi(ignore|external\.toml)|dot_(agents|claude)/skills/.*|dot_config/opencode/((agents/ricer|commands/(dotfiles|handoff|humanize|unslop|publish|pr-watch|worktree))\.md|modify_private_AGENTS\.md\.tmpl)|dot_local/share/agent-skills/.*)|scripts/validate-agent-skills\.py|tests/test_agent_skills\.py)$
+        files: ^((.*/)?AGENTS\.md|docs/agent-(skills|guidance)\.md|home/(dot_zshenv\.tmpl|\.chezmoi(ignore|external\.toml|remove)|dot_(agents|claude)/skills/.*|dot_config/opencode/((agents/ricer|commands/(dotfiles|handoff|unslop|publish|pr-watch|worktree))\.md|modify_private_AGENTS\.md\.tmpl)|dot_local/share/agent-skills/.*)|scripts/validate-agent-skills\.py|tests/test_agent_skills\.py)$
+
+      - id: test-prose-check
+        name: python (prose-check report-only prose gate)
+        entry: python3 -m unittest tests/test_prose_check.py
+        language: system
+        pass_filenames: false
+        files: ^(home/dot_local/(bin/executable_prose-check|share/dotfiles/prose-check/.*)|tests/test_prose_check\.py)$
 
       - id: luacheck
         name: luacheck

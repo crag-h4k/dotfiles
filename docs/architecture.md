@@ -81,7 +81,7 @@ package bundles npm; it is installed and verified before the remaining APT
 batch and npm consumers. Debian's older nodejs-only candidate is deferred until
 NodeSource is configured. A current Node.js with broken npm triggers package
 reinstallation rather than passing the runtime check. tenv,
-Neovim, tree-sitter CLI, and yq release downloads are
+Neovim, tree-sitter CLI, yq, and Vale release downloads are
 checksum-verified; user-local executables use atomic replacement. tenv also
 verifies HashiCorp signatures when its `terraform` proxy installs a project
 version.
@@ -148,10 +148,12 @@ dirty the dotfiles repository. See [Neovim tooling](neovim.md) for the full spli
 | `home/dot_claude/executable_statusline-tokens.py` | `~/.claude/statusline-tokens.py` | detached updater that walks the transcript + subagents for a token total; gated on `ai > statusline` |
 | `home/dot_config/statusline/palette.sh.tmpl` | `~/.config/statusline/palette.sh` | semantic truecolor exports rendered from the selected palette |
 | `home/dot_codex/themes/dotfiles.tmTheme.tmpl` | `~/.codex/themes/dotfiles.tmTheme` | selected-palette Codex theme, configured through `tui.theme="dotfiles"` |
-| `home/dot_local/share/agent-skills/` | `~/.local/share/agent-skills/` | canonical first-party skills, Humanizer adapter, and provenance; exact unslop and upstream Humanizer files arrive through checksummed externals |
+| `home/dot_local/share/agent-skills/` | `~/.local/share/agent-skills/` | canonical first-party skills and provenance; exact unslop files arrive through checksummed externals |
+| `home/dot_local/bin/executable_prose-check` | `~/.local/bin/prose-check` | report-only prose gate: markdownlint, the unslop-text scanner, Vale with ai-tells, house rules, and voice drift; installs with the shared skills |
+| `home/dot_local/share/dotfiles/prose-check/vale.ini` | `~/.local/share/dotfiles/prose-check/vale.ini` | prose-check's Vale config: the reviewed ai-tells rule allowlist; the rules themselves arrive through a checksummed external |
 | `home/dot_claude/symlink_skills` | `~/.claude/skills` | compatibility link to `~/.agents/skills`; a guarded pre-apply migration moves legacy unique and synced skills first |
 | `home/dot_agents/skills/symlink_*` | `~/.agents/skills/*` | canonical per-skill links for Claude Code, Codex, OpenCode V2, and GitHub Copilot |
-| `home/dot_config/opencode/commands/{dotfiles,handoff,unslop,humanize}.md` | `~/.config/opencode/commands/{dotfiles,handoff,unslop,humanize}.md` | prompt-only routers with no shell blocks |
+| `home/dot_config/opencode/commands/{dotfiles,handoff,unslop}.md` | `~/.config/opencode/commands/{dotfiles,handoff,unslop}.md` | prompt-only routers with no shell blocks |
 | `home/dot_config/nvim/init.lua` | `~/.config/nvim/init.lua` | lazy.nvim entrypoint |
 | `home/dot_config/nvim/lua/dotfiles_palette.lua.tmpl` | `~/.config/nvim/lua/dotfiles_palette.lua` | selected Neovim plugin, flavor, and colorscheme |
 | `home/dot_config/nvim/lua/gitleaks.lua` | `~/.config/nvim/lua/gitleaks.lua` | asynchronous read/save secret warnings; honors project `.gitleaks.toml` |

@@ -80,6 +80,23 @@ PLANNER="${BATS_TEST_DIRNAME}/../scripts/package-plan.sh"
   [[ "$output" != *$'git-runtime\ttmux-plugins/tpm\t'* ]]
 }
 
+@test "an AI feature plans Vale for prose-check on both platforms, and nothing else does" {
+  run env DOTFILES_PLAN_OS=macos DOTFILES_PLAN_ASSUME_MISSING=1 \
+    INSTALL_AI_STATUSLINE=true bash "$PLANNER" --records
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'brew-formula\tvale\tplanned\t'* ]]
+
+  run env DOTFILES_PLAN_OS=debian DOTFILES_PLAN_ASSUME_MISSING=1 \
+    INSTALL_AI_OPENVIKING=true bash "$PLANNER" --records
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'github-release\tvale\tplanned\t'* ]]
+
+  run env DOTFILES_PLAN_OS=debian DOTFILES_PLAN_ASSUME_MISSING=1 \
+    INSTALL_NOTIFY=true bash "$PLANNER" --records
+  [ "$status" -eq 0 ]
+  [[ "$output" != *$'\tvale\t'* ]]
+}
+
 @test "Lazygit is in the base package set without any component selection" {
   for platform in macos debian; do
     run env DOTFILES_PLAN_OS="$platform" DOTFILES_PLAN_ASSUME_MISSING=1 \

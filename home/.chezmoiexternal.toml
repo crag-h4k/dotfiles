@@ -206,23 +206,22 @@
     readonly = true
     checksum.sha256 = "9ef1e40441ba739df595abddf19002d81c59fe25f4288ab0aef6c1cc3e17ea80"
 
-# Humanizer's upstream skill and Codex metadata are preserved under upstream/.
-# The adjacent managed adapter owns explicit-only invocation policy.
-[".local/share/agent-skills/humanizer/upstream/instructions.md"]
-    type = "file"
-    url = "https://raw.githubusercontent.com/blader/humanizer/9862685f575c65a8247f90369951df1b3416e3d6/SKILL.md"
-    readonly = true
-    checksum.sha256 = "e8269e236bed06ed0fe4824c274112e54950b0cb46b0bafe5e1576ef7c9f93d5"
+# prose-check's Vale backend: the ai-tells rule package (MIT), one release
+# archive at a fixed checksum. Only the rule files are extracted; prose-check's
+# vale.ini enables an allowlist of them.
+[".local/share/dotfiles/prose-check/styles"]
+    type = "archive"
+    url = "https://github.com/tbhb/vale-ai-tells/releases/download/v1.37.0/ai-tells.zip"
+    checksum.sha256 = "f8d1e981abbfbac1aa092d1623a1ac9bc935f0b15e8071e7a072915abddf0570"
+    stripComponents = 2
+    include = ["*/styles/ai-tells", "*/styles/ai-tells/*.yml"]
+    exact = true
 
-[".local/share/agent-skills/humanizer/upstream/agents/openai.yaml"]
+# The release archive carries no license file; this is the MIT text at the
+# commit the v1.37.0 tag points to.
+[".local/share/dotfiles/prose-check/LICENSE-ai-tells"]
     type = "file"
-    url = "https://raw.githubusercontent.com/blader/humanizer/9862685f575c65a8247f90369951df1b3416e3d6/agents/openai.yaml"
+    url = "https://raw.githubusercontent.com/tbhb/vale-ai-tells/dd60c5dc0d5432f71b0113fe2003fb06d069a71f/LICENSE"
     readonly = true
-    checksum.sha256 = "9d87ff83149a04f86a372948b8ee35fa249de20923867bbc2a49304290aad736"
-
-[".local/share/agent-skills/humanizer/upstream/LICENSE"]
-    type = "file"
-    url = "https://raw.githubusercontent.com/blader/humanizer/9862685f575c65a8247f90369951df1b3416e3d6/LICENSE"
-    readonly = true
-    checksum.sha256 = "4ac4810254ab36d45419141aeb8e69bf50652cfafe5b2dab947d06d44e5cbf96"
+    checksum.sha256 = "adf519814a60378fc45fedaa358c6598cde3621154945180569784c79365d4ed"
 {{ end -}}

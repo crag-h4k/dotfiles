@@ -829,6 +829,20 @@ node_runtime_selected() {
         ]]
 }
 
+# Vale backs prose-check, which installs with the shared agent skills. Every AI
+# sub-feature with an install flag selects it; the hook-only Claude and Codex
+# choices have no flag, so those hosts get prose-check without Vale and it
+# skips that backend.
+writing_tools_selected() {
+    [[ "${INSTALL_AI_CODECOMPANION:-false}" == true \
+        || "${INSTALL_AI_STATUSLINE:-false}" == true \
+        || "${INSTALL_AI_OPENCODE:-false}" == true \
+        || "${INSTALL_AI_OPENCHAMBER:-false}" == true \
+        || "${INSTALL_AI_COPILOT:-false}" == true \
+        || "${INSTALL_AI_OPENVIKING:-false}" == true \
+        ]]
+}
+
 openviking_install_root() {
     if [[ -n "${OPENVIKING_INSTALL_ROOT:-}" ]]; then
         printf '%s\n' "$OPENVIKING_INSTALL_ROOT"
@@ -1146,6 +1160,54 @@ install_yq_debian() {
         return 0
     fi
     fetch_yq linux
+}
+
+# Debian: Vale for prose-check. Trixie does not package it, so fetch the
+# upstream release, check it against the release checksums, and confirm the
+# binary runs before it replaces ~/.local/bin/vale.
+install_vale_debian() {
+    require_cmd curl
+    local arch tag version asset checksums tmp_dir
+    case "$(uname -m)" in
+        x86_64)        arch="64-bit" ;;
+        aarch64|arm64) arch="arm64" ;;
+        *)
+            warn "unsupported arch $(uname -m) for prebuilt Vale; install manually"
+            return 1
+            ;;
+    esac
+    tag=$(package_target github-release vale)
+    [[ -n "$tag" ]] || tag=$(github_latest_release_tag vale-cli/vale) \
+        || { warn "could not determine the latest Vale release"; return 1; }
+    version="${tag#v}"
+    asset="vale_${version}_Linux_${arch}.tar.gz"
+    checksums="vale_${version}_checksums.txt"
+    tmp_dir=$(mktemp -d)
+    info "fetching Vale ${tag} (${arch})"
+    if ! curl -fsSL -o "$tmp_dir/$asset" \
+        "https://github.com/vale-cli/vale/releases/download/${tag}/${asset}" \
+        || ! curl -fsSL -o "$tmp_dir/$checksums" \
+        "https://github.com/vale-cli/vale/releases/download/${tag}/${checksums}" \
+        || ! verify_release_checksum "$tmp_dir" "$checksums" "$asset"; then
+        warn "Vale download or checksum verification failed; leaving the existing binary untouched"
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    mkdir -p "$tmp_dir/unpack"
+    tar -xzf "$tmp_dir/$asset" -C "$tmp_dir/unpack"
+    if [[ ! -x "$tmp_dir/unpack/vale" ]] \
+        || ! "$tmp_dir/unpack/vale" --version 2>/dev/null | grep -q "$version"; then
+        warn "downloaded Vale did not run as ${version}; leaving the existing binary untouched"
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    if ! atomic_install_binary "$tmp_dir/unpack/vale" "$HOME/.local/bin/vale"; then
+        warn "Vale atomic replacement failed; leaving the existing binary untouched"
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    rm -rf "$tmp_dir"
+    info "Vale installed: $("$HOME/.local/bin/vale" --version 2>/dev/null)"
 }
 
 _palette_submodule_current() {

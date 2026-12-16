@@ -11,7 +11,7 @@ the command that controls it, and the evidence or limitation needed to use it.
 - Use familiar words, varied sentence lengths, and readable source line breaks.
   Cut assistant boilerplate, inflated claims, canned closers, decorative emphasis,
   and repeated contrasts. Avoid em dashes. Use the available unslop-text guidance
-  for prose; explicitly invoked Humanizer retains its own invocation policy.
+  for prose, and run `prose-check` on the result when it is installed.
 - Explain ownership and overrides accurately. Show public-safe example paths and
   placeholders. Keep real hostnames, identities, employer details, private
   endpoints, raw logs, transcripts, and credentials out of these files.

@@ -11,7 +11,7 @@
   - [Handoff](#handoff)
   - [Git publishing and review](#git-publishing-and-review)
   - [Unslop](#unslop)
-  - [Humanizer](#humanizer)
+  - [Prose check](#prose-check)
 - [Provenance and pins](#provenance-and-pins)
   - [License boundaries](#license-boundaries)
   - [Update audit](#update-audit)
@@ -35,7 +35,6 @@ The only canonical copies live under `~/.local/share/agent-skills/`:
 ├── git-publish/
 ├── pr-watch/
 ├── git-worktree/
-├── humanizer/
 ├── unslop-code/
 ├── unslop-text/
 └── unslop-ui/
@@ -95,16 +94,15 @@ skill files stay external without making the parent directories group-writable.
 
 | Harness | Discovery root | Notes |
 | --- | --- | --- |
-| Claude Code | `~/.claude/skills` -> `~/.agents/skills` | Native skill discovery through the managed compatibility link; Humanizer uses `disable-model-invocation: true` |
+| Claude Code | `~/.claude/skills` -> `~/.agents/skills` | Native skill discovery through the managed compatibility link |
 | CodeCompanion | `~/.claude/skills` -> `~/.agents/skills` | Uses the Claude-compatible compatibility link |
-| Codex | `~/.agents/skills` | Native skill discovery; Humanizer's `agents/openai.yaml` disables implicit invocation |
+| Codex | `~/.agents/skills` | Native skill discovery |
 | OpenCode V2 | `~/.agents/skills` | Native compatibility root; it also discovers the Claude link, then selects the later Agent Skills definition for a matching ID |
-| GitHub Copilot | `~/.agents/skills` | Native personal skill discovery; Humanizer uses explicit-only frontmatter |
+| GitHub Copilot | `~/.agents/skills` | Native personal skill discovery |
 
 OpenCode commands live at `~/.config/opencode/commands/dotfiles.md`,
 `~/.config/opencode/commands/handoff.md`,
-`~/.config/opencode/commands/unslop.md`, and
-`~/.config/opencode/commands/humanize.md`,
+`~/.config/opencode/commands/unslop.md`,
 `~/.config/opencode/commands/publish.md`,
 `~/.config/opencode/commands/pr-watch.md`, and
 `~/.config/opencode/commands/worktree.md`. They are prompt-only Markdown with no
@@ -276,32 +274,142 @@ directly by its native skill name, or use OpenCode's router:
 
 The router selects `unslop-code`, `unslop-text`, or `unslop-ui` from the target.
 It defaults to an audit. It rewrites content or edits a file only when the
-request explicitly asks for that action.
+request explicitly asks for that action. A prose request ends with a
+`prose-check` run.
 
-### Humanizer
+### Prose check
 
-Humanizer is explicit-only in every harness. Use the harness's native explicit
-skill syntax, such as `/humanizer` in Claude Code and GitHub Copilot or
-`$humanizer` in Codex. In OpenCode, use:
+`~/.local/bin/prose-check` installs with the shared skills. It reports and never
+rewrites: unslop-text and the agent do the rewriting, and prose-check is the final
+gate.
 
-```text
-/humanize <text>
-/humanize edit docs/example.md
+```sh
+prose-check docs/example.md
+prose-check -p draft ~/agents/drafts/reply-2026-12-15.md
+pbpaste | prose-check -p chat -
 ```
 
-Every explicit humanization runs the preserved Humanizer procedure first and
-`unslop-text` second. The adapter preserves facts, claims, code, commands,
-paths, YAML metadata, and link targets. It edits a file only when the request
-explicitly names the file and asks for an edit.
+One run combines up to five sources:
 
-Humanizer's adapter carries all host-specific controls:
+- `markdownlint-cli2`, for `.md` files. It uses the repository's config when the
+  Git root has one, otherwise `~/.markdownlint.yaml`, or `--lint-config`. A config
+  that turns on `fix` cannot change the file: prose-check restores it and reports
+  `lint-fix-reverted`. Without the linter it notes the skip and continues.
+- The pinned `unslop-text` scanner, run unchanged. Its findings appear as
+  `unslop/<rule>`. It owns em dashes; when it is missing, prose-check falls back
+  to its own dash rules.
+- [Vale](https://github.com/vale-cli/vale) with an allowlist of the pinned
+  [ai-tells](https://github.com/tbhb/vale-ai-tells) rules, when `vale` is on
+  `PATH`. Findings appear as `vale/ai-tells.<Rule>` at medium severity, so they
+  advise and never fail a run.
+- House rules the scanner leaves out: unspaced en dashes, `--` asides, AI
+  attribution footers, `Decided:` callouts, pipes in drafts and chat, and
+  hard-wrapped draft paragraphs. Rules adapted from Humanizer catch stacked
+  qualifiers, vague associations, trailing `-ing` clauses, unnamed authorities,
+  "serves as" for "is", curly quotes, a heading echoed by a one-line paragraph,
+  repeated sentence openers, and docs that describe the old version.
+- Drift from your own voice, when you have built a baseline (see below).
 
-- Claude-compatible hosts: `disable-model-invocation: true`
-- OpenCode V2: `metadata.opencode/autoinvoke: false`
-- Codex: `policy.allow_implicit_invocation: false`
+Profiles change the rules. `doc` is the default. `draft` is a message to send: it
+also checks pipes, hard wraps, and voice drift, scans `text` and `markdown` fences
+(where drafts keep the paste-ready body), and skips markdownlint's line-length and
+bare-URL rules. `chat` checks pipes and voice drift and skips the linter.
 
-No implicit-invocation restrictions are added to the unslop skills, `handoff`,
-`chezmoi-dotfiles`, or `dotfiles-compat`.
+It prints `file:line: severity rule: message [match]`, or JSON with `--json`.
+`--severity` sets the floor (default `medium`); `--allow RULE` drops a rule for
+one run (`PseudoCleft` matches `vale/ai-tells.PseudoCleft`). `--no-lint`,
+`--no-unslop`, `--no-vale`, and `--no-voice` skip one source. A line containing
+`prose-check-ignore` or `unslop-ignore` is skipped. The exit status is 1 when a
+high finding or an error remains, otherwise 0.
+
+#### Vale and ai-tells
+
+Apply installs the ai-tells v1.37.0 rules from their release archive at a fixed
+checksum, with the package's MIT license beside them, under
+`~/.local/share/dotfiles/prose-check/`. The managed `vale.ini` there enables 58
+of the 137 rules by name, so a future package update cannot switch a rule on
+unreviewed. Run against 164 local drafts, plans, and docs, the full set reported
+1,528 hits in 140 files; the allowlist reports 147 in 69. The file's header lists
+each rule left out and why: the unslop scanner or a house rule already reports
+it, it fights the maintainer's voice (fragments, short sentences, plain negation,
+semicolons), or it reads literal technical wording such as "the role owns the
+bucket" as a metaphor.
+
+The package plan installs Vale for any AI sub-feature with an install flag:
+Homebrew on macOS, the upstream release on Debian (Trixie does not package it),
+checked against the release checksums before it replaces `~/.local/bin/vale`. The
+hook-only Claude and Codex choices have no install flag, so a host with only
+those gets prose-check without Vale, and prose-check notes the skip.
+`$PROSE_CHECK_VALE_CONFIG` points prose-check at a different Vale config.
+
+#### Voice baseline
+
+A baseline records how you write, so prose-check can say when a draft doesn't
+sound like you. Build it from text you typed yourself; text a model drafted
+teaches it the model's habits instead.
+
+```sh
+prose-check --calibrate ~/writing/
+prose-check --calibrate messages.jsonl
+```
+
+Inputs are `.md` and `.txt` files (one document each) or JSONL with a `text`
+field (one document per line). It needs at least 1,000 words. The baseline goes to
+`~/.config/prose-check/voice.json`, or to `voice-<profile>.json` beside it when you
+pass `-p`, so chat and email habits stay apart:
+
+```sh
+prose-check --calibrate -p chat ~/.config/prose-check/corpus/slack.jsonl
+prose-check --calibrate -p draft ~/.config/prose-check/corpus/email.jsonl
+```
+
+A check uses `voice-<profile>.json` when it exists, then `voice.json`, and
+`--voice-file` overrides both. `$PROSE_CHECK_VOICE` moves `voice.json`; the
+per-profile files are read from the same directory. Each baseline keeps numbers,
+not your text: for each measure, the median and the median absolute deviation
+across windows of about 200 words. A baseline more than 30 days old adds a note
+to every voice check asking you to recalibrate; the note never changes the exit
+code.
+
+The measures cover length, pacing, and tone: median and 90th-percentile sentence
+length, the share of fragments (4 words or fewer) and of sentences over 25 words,
+first-sentence length, sentences per paragraph, and contractions, hedges,
+intensifiers, and exclamation marks per 100 words. A corpus of mostly
+one-paragraph texts leaves paragraph length out.
+
+`draft` and `chat` runs check voice automatically; `--voice` adds it to any
+profile. Every sentence longer than 95% of yours is reported. Texts of 75 words or
+more also get each measure compared with your usual range, for example
+`median sentence length: 17 words here, yours 8.5 words (usual 2.9 to 14.1)`. Short
+texts are too noisy for that comparison. Voice findings are medium severity: they
+describe a difference and never fail a run.
+
+#### Personal rules
+
+Personal phrase rules live outside the repository in
+`~/.config/prose-check/config.toml` (or `$PROSE_CHECK_CONFIG`):
+
+```toml
+[[phrase]]
+pattern = '\bcircling back\b'
+message = "Say what you need"
+severity = "high"
+```
+
+Each entry is a case-insensitive Python regular expression. `severity` defaults to
+`medium`; `profiles` limits the entry to a list of profiles. An `[[allow]]` entry
+drops a rule everywhere, or only where its `match` pattern matches the reported
+text, for a domain word that a generic rule misreads:
+
+```toml
+[[allow]]
+rule = "unslop/ai-diction"
+match = '^harness'
+```
+
+Humanizer is retired. Its rewrite procedure overlapped unslop-text, and its
+detectable patterns now run in prose-check. Apply removes the old store copy, the
+`/humanize` command, and the `~/.agents/skills/humanizer` link.
 
 ## Provenance and pins
 
@@ -313,11 +421,10 @@ outside the public source.
 | Skills | Audited upstream | Archive SHA-256 |
 | --- | --- | --- |
 | `unslop-code`, `unslop-text`, `unslop-ui` | [`JCarterJohnson/vibecoded-design-tells` at `f7c4aefc2c797a66e55b49354a93917ab60d33ac`](https://github.com/JCarterJohnson/vibecoded-design-tells/tree/f7c4aefc2c797a66e55b49354a93917ab60d33ac) | `22e20121c59cb4f3a72d0bcc1bf7df7a71ff09a0d32eb7d0f6fb5d181d7b8d9a` |
-| `humanizer` | [`blader/humanizer` v3.0.0 at `9862685f575c65a8247f90369951df1b3416e3d6`](https://github.com/blader/humanizer/tree/9862685f575c65a8247f90369951df1b3416e3d6) | `4f4abbd690ba326fac501c991bd10e946283d4b3c8cdeccc0964aa244f9890ad` |
 
-The archives contained 179 and 15 members respectively. The audit found no
-absolute paths, parent traversal, links, or device entries. Each selected raw
-file matched its archive member byte-for-byte.
+The archive contained 179 members. The audit found no absolute paths, parent
+traversal, links, or device entries. Each selected raw file matched its archive
+member byte-for-byte.
 
 Chezmoi fetches individual files from immutable commit URLs instead of fetching
 the full archives. Every external has a fixed SHA-256 in
@@ -325,22 +432,25 @@ the full archives. Every external has a fixed SHA-256 in
 read-only. This avoids copying the research corpora or marketplace metadata into
 the local cache.
 
-Humanizer's original instructions, `agents/openai.yaml`, and `LICENSE` remain
-unchanged under `humanizer/upstream/`. The instructions deploy as
-`upstream/instructions.md`, not `SKILL.md`, so OpenCode does not register them
-as a second Humanizer skill. The public adapter sits beside that directory and
-owns only invocation, input handling, file-edit, and final-pass policy.
-
 ### License boundaries
 
-Both upstreams use the MIT License. The unslop repository states that its MIT
-grant covers code and not harvested Reddit text. This integration installs the
-published skill instructions, references, scanners, and license files only. It
-does not copy the raw corpora, analysis datasets, charts, or collected comments.
+The unslop repository uses the MIT License and states that the grant covers code
+and not harvested Reddit text. This integration installs the published skill
+instructions, references, scanners, and license files only. It does not copy the
+raw corpora, analysis datasets, charts, or collected comments. Each unslop skill
+carries the applicable upstream license file in its own canonical directory.
 
-Humanizer's MIT license is preserved at `humanizer/upstream/LICENSE`. Each
-unslop skill carries the applicable upstream license file in its own canonical
-directory.
+prose-check's nine Humanizer-derived rules adapt patterns 7, 9, 14, 15, 17, 18,
+21, 24, and 25 of
+[`blader/humanizer` v3.0.0 at `9862685f575c65a8247f90369951df1b3416e3d6`](https://github.com/blader/humanizer/tree/9862685f575c65a8247f90369951df1b3416e3d6),
+MIT licensed. The script header carries the copyright line and a link to that
+license; no Humanizer file is installed.
+
+The ai-tells rules (MIT, Tony Burns) come from the
+[v1.37.0 release archive](https://github.com/tbhb/vale-ai-tells/releases/tag/v1.37.0)
+at SHA-256 `f8d1e981abbfbac1aa092d1623a1ac9bc935f0b15e8071e7a072915abddf0570`.
+The archive has no license file, so its `LICENSE` is fetched separately from
+commit `dd60c5dc0d5432f71b0113fe2003fb06d069a71f`, the commit that tag points to.
 
 ### Update audit
 
@@ -358,22 +468,27 @@ registry tag, marketplace cache, or installer.
 
 ## Threat boundaries
 
-- Runtime behavior is instruction-only. No server, CLI plugin, prompt hook,
+- Skill behavior is instruction-only. No server, CLI plugin, prompt hook,
   telemetry, model side call, or network client is installed.
+- `prose-check` is the one executable. It reads the named files, runs the pinned
+  unslop scanner with `python3`, and runs `markdownlint-cli2` and `vale` when
+  installed. It makes no network calls. It writes only to a private temporary
+  directory and, with `--calibrate`, to the voice baseline, which holds numbers
+  and file paths, not text. It restores any file a markdownlint `fix` setting
+  changed.
 - The upstream scanners are non-executable files. A host agent must choose to
   run them through its normal permission flow.
 - No skill pre-approves shell or network tools.
 - OpenCode commands contain no shell blocks. Their arguments are treated as
   untrusted data.
-- Humanizer is unavailable to implicit model selection. Its file mode requires
-  an explicit edit request for a named file.
 - Unslop's OpenCode router defaults to a read-only audit.
 - Handoff resume is read-only until the user says to continue. Save refuses
   secret-shaped values instead of writing them.
 - Upstream asset downloads happen through chezmoi during external
-  materialization. It accepts bytes only from the two exact public commit paths
-  and verifies every file before writing it. First-party maintenance uses the
-  host agent's normal tool permissions for the requested task.
+  materialization. It accepts bytes only from the exact public unslop commit
+  path and the pinned ai-tells release and commit, and verifies every file before
+  writing it. First-party maintenance uses
+  the host agent's normal tool permissions for the requested task.
 
 ## Validation
 
@@ -382,15 +497,17 @@ Focused validation is offline and does not fetch or install anything:
 ```zsh
 python3 scripts/validate-agent-skills.py
 python3 -m unittest tests/test_agent_skills.py
+python3 -m unittest tests/test_prose_check.py
 scripts/validate-templates.sh
 ```
 
 The validator checks pins, checksums, every current AI sub-feature gate, per-skill
-symlink targets, duplicate discovery roots, Humanizer invocation metadata,
-command ordering, forbidden shell blocks, allowed URL hosts, and public-boundary
-patterns. Tests also render the maintenance assets into a disposable home,
-preserve unrelated skills, and exclude repository guidance from managed targets
-and archives. The complete repository gate remains:
+symlink targets, duplicate discovery roots, retired Humanizer assets, forbidden
+shell blocks, allowed URL hosts, and public-boundary patterns. prose-check's
+tests use stub scanners and linters in a disposable directory. Tests also render
+the maintenance assets into a disposable home, preserve unrelated skills, and
+exclude repository guidance from managed targets and archives. The complete
+repository gate remains:
 
 ```zsh
 prek run --all-files
