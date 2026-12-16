@@ -7,6 +7,12 @@ the available hooks. Use the existing test style and fixtures for each subsystem
   directories, and package-manager stubs. Do not install packages into the real
   account, refresh its sources, modify live overrides, or remove an existing
   home-directory test tree.
+- Keep real chezmoi applies offline. chezmoi downloads an archive external to
+  list its members even under `--exclude=externals`, so test environments set
+  `DOTFILES_TEST_SKIP_ARCHIVES=1` and point `HTTPS_PROXY` and `HTTP_PROXY` at a
+  closed loopback port. A new network dependency then fails at once instead of
+  hanging on a slow download. Pass `--exclude=externals` to applies that do not
+  test externals.
 - Clear inherited Git repository environment variables before fixture subprocesses,
   including indirect Git calls from `chezmoi init`. A temporary cwd or `git -C`
   does not override `GIT_DIR`, `GIT_COMMON_DIR`, or `GIT_INDEX_FILE` from a commit

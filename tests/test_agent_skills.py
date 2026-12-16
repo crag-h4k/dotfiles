@@ -15,6 +15,14 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+# Keep real applies offline: skip the archive external chezmoi downloads to
+# list, and send any other download to a closed port so it fails fast.
+OFFLINE_ENVIRONMENT = {
+    "DOTFILES_TEST_SKIP_ARCHIVES": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:9",
+    "HTTP_PROXY": "http://127.0.0.1:9",
+    "NO_PROXY": "127.0.0.1,localhost",
+}
 MODULE_PATH = REPO_ROOT / "scripts/validate-agent-skills.py"
 SPEC = importlib.util.spec_from_file_location("validate_agent_skills", MODULE_PATH)
 assert SPEC and SPEC.loader
@@ -205,6 +213,7 @@ class SkillDeploymentTests(unittest.TestCase):
             "XDG_DATA_HOME": str(self.root / "data"),
             "XDG_STATE_HOME": str(self.root / "state"),
             "XDG_CACHE_HOME": str(self.root / "cache"),
+            **OFFLINE_ENVIRONMENT,
         })
 
     def run_chezmoi(self, command: str, *args: str) -> bytes:
