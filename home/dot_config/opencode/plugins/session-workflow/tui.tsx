@@ -30,7 +30,12 @@ export default Plugin.define({
       approvals.set(key, request)
       void (async () => {
         const session = await context.client.session.get({ sessionID: id })
-        if (!shouldAutoApprove({ agent: session.agent ?? "build", action: event.data.action })) return
+        // A subagent follows its root session's mode. A failed root lookup leaves the session's own agent.
+        const rootID = context.data.session.root(id)
+        const owner = rootID && rootID !== id
+          ? await context.client.session.get({ sessionID: rootID }).catch(() => session)
+          : session
+        if (!shouldAutoApprove({ agent: owner?.agent ?? session.agent ?? "build", action: event.data.action })) return
         await context.client.permission.reply({ sessionID: id, requestID: event.data.id, decision: "once" })
       })().catch(async () => {
         // Another client may have answered while this client's approval failed.
