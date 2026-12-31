@@ -213,7 +213,7 @@ under `~/.local/bin`.
 
 The OpenCode wrapper, Copilot CLI, and ACP bridge live in `~/.local/bin`. They are
 reachable by name only through the `zsh` component, which puts that directory on
-`PATH` (via `~/.zshenv`) and defines the `oc` / `oc2` / `oc2sa` aliases. With
+`PATH` (via `~/.zshenv`) and defines the `opencode`, `oc2` and `oc2sa` aliases. With
 `zsh` deselected they are not on `PATH` by name and have no aliases. The same
 holds for `git wt`: the `git` component installs `~/.local/bin/git-wt`, and Git
 runs it as a subcommand only when that directory is on `PATH`. See
@@ -222,7 +222,7 @@ runs it as a subcommand only when that directory is on `PATH`. See
 The managed `opencode2` wrapper attaches interactive sessions to the shared
 background service, one process for every session in every pane, started on first
 use. Every TUI sees one session list and one event stream, and it saves roughly
-864 MB per pane. `oc` and the temporary `oc2` alias use that default. `oc2sa`
+864 MB per pane. `oc2` and `opencode` use that default. `oc2sa`
 (or `--standalone`, or `OPENCODE2_BACKGROUND_SERVICE=false`) gives one launch a
 private per-pane server instead; its sessions stay on disk but are not live in
 the other panes. Notifications stay per pane in both modes: the attention-tabs
@@ -253,7 +253,8 @@ agent runs, and prunes old files there in the background; see
 
 With **AI tools → openchamber** selected, package mode also installs the web UI
 on macOS or Debian. Run `openchamber-local` and open <http://127.0.0.1:3000>
-on the same machine. For a different web port use `openchamber-local --port 3100`.
+on the same machine. When Zsh finds `openchamber-local` on `PATH`, it defines
+`oc` as a shortcut for it. For a different web port use `oc --port 3100`.
 No Docker, VPN, relay, or home server is needed.
 
 Chezmoi selects the [shared palette](palettes.md#openchamber-theme) and turns
@@ -265,9 +266,9 @@ app, which reads the same settings file, so the desktop needs no extra host
 entry. `openchamber-local` refuses to start while that setting is off, because
 OpenChamber would otherwise start a second OC2 server on the same session store.
 
-Open the same project directory in both clients. A session started in `oc`
+Open the same project directory in both clients. A session started in `oc2`
 can be continued in the browser; a browser session can be resumed from the
-TUI's `/sessions` picker or with `oc -s SESSION_ID`. Both clients use your
+TUI's `/sessions` picker or with `oc2 -s SESSION_ID`. Both clients use your
 local providers, project files and session store. Previously saved standalone
 sessions in that store are available too. A private `override.zsh` that points
 the TUI at a different server still takes precedence. Ctrl-C stops the web UI

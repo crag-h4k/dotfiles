@@ -84,6 +84,13 @@ alias "bim"="nvim"
 alias "cd.."="cd .."
 alias "vm"="mv"
 alias "calude"="claude"
+# Drop the old OpenCode alias when reloading an existing shell.
+if [[ ${aliases[oc]-} == 'command opencode2' ]]; then
+  unalias oc
+fi
+if command -v openchamber-local &>/dev/null; then
+  alias "oc"="command openchamber-local"
+fi
 # OpenCode V2 attaches to the shared background service by default: one server
 # for every pane, ~864 MB less per pane, one session list that every TUI keeps
 # current. oc2sa gives that launch a private per-pane server instead.
@@ -91,9 +98,6 @@ alias "calude"="claude"
 # Notifications stay per pane either way: the attention-tabs plugin alerts from
 # inside each TUI, which knows its own pane. On the shared service only the TUI
 # that shows a session, or showed it last, alerts for it.
-#
-# oc2 is a temporary compatibility alias.
-alias "oc"="command opencode2"
 alias "opencode"="command opencode2"
 alias "oc2"="command opencode2"
 alias "oc2sa"="OPENCODE2_BACKGROUND_SERVICE=false command opencode2"
