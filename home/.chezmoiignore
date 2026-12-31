@@ -111,6 +111,7 @@ Library/Application Support
 .local/share/agent-skills/unslop-code
 .local/share/agent-skills/unslop-text
 .local/share/agent-skills/unslop-ui
+.local/share/agent-skills/shrooms
 .claude/skills
 .agents/skills/handoff
 .agents/skills/git-publish
@@ -121,6 +122,7 @@ Library/Application Support
 .agents/skills/unslop-code
 .agents/skills/unslop-text
 .agents/skills/unslop-ui
+.agents/skills/shrooms
 .config/opencode/commands/handoff.md
 .config/opencode/commands/publish.md
 .config/opencode/commands/pr-watch.md

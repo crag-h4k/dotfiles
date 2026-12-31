@@ -112,6 +112,15 @@
     refreshPeriod = "168h"
 {{ end -}}
 {{ if $agentSkillsEnabled -}}
+{{ $shroomsCommit := "f947c6e51a071a048b22827977c508e0b1952779" -}}
+{{ range $path, $checksum := (includeTemplate "shrooms-checksums" . | fromJson) -}}
+[".local/share/agent-skills/shrooms/{{ $path }}"]
+    type = "file"
+    url = "https://raw.githubusercontent.com/xraymemory/shrooms.md/{{ $shroomsCommit }}/{{ $path }}"
+    readonly = true
+    checksum.sha256 = "{{ $checksum }}"
+
+{{ end -}}
 # Cross-harness writing-quality skills use exact public commits and per-file
 # checksums. They never refresh implicitly. Only the distributable skill files,
 # references, scanners, and license texts are fetched, not research corpora,
