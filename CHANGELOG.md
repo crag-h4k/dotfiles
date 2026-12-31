@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/crag-h4k/dotfiles/compare/v1.9.1...v1.10.0) (2026-12-31)
+
+
+### Features
+
+* **skills:** add the Shrooms creative exercise ([#191](https://github.com/crag-h4k/dotfiles/issues/191)) ([f1874bc](https://github.com/crag-h4k/dotfiles/commit/f1874bc0a22ae55e7be4217fbe8ea56a9e88c920))
+
 ## [1.9.1](https://github.com/crag-h4k/dotfiles/compare/v1.9.0...v1.9.1) (2026-12-17)
 
 
