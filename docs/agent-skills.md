@@ -11,6 +11,7 @@
   - [Handoff](#handoff)
   - [Git publishing and review](#git-publishing-and-review)
   - [Unslop](#unslop)
+  - [Shrooms](#shrooms)
   - [Prose check](#prose-check)
 - [Provenance and pins](#provenance-and-pins)
   - [License boundaries](#license-boundaries)
@@ -35,6 +36,7 @@ The only canonical copies live under `~/.local/share/agent-skills/`:
 ├── git-publish/
 ├── pr-watch/
 ├── git-worktree/
+├── shrooms/
 ├── unslop-code/
 ├── unslop-text/
 └── unslop-ui/
@@ -277,6 +279,13 @@ It defaults to an audit. It rewrites content or edits a file only when the
 request explicitly asks for that action. A prose request ends with a
 `prose-check` run.
 
+### Shrooms
+
+Shrooms is a read-only creative exercise for a stalled session. Ask the agent
+to use `shrooms`, or use `/shrooms light` in Claude Code. The dose refers to how
+many lines of `MIXTURE.md` the agent reads. The optional second argument selects
+an almanac entry, for example `/shrooms light dmt`.
+
 ### Prose check
 
 `~/.local/bin/prose-check` installs with the shared skills. It reports and never
@@ -433,6 +442,11 @@ read-only. This avoids copying the research corpora or marketplace metadata into
 the local cache.
 
 ### License boundaries
+
+Shrooms installs the MIT license, skill instructions, mixture, and almanac.
+The almanac's data and figures are CC BY-SA 4.0, with attribution in its
+`README.md`. The per-file checksums live in
+`home/.chezmoitemplates/shrooms-checksums`.
 
 The unslop repository uses the MIT License and states that the grant covers code
 and not harvested Reddit text. This integration installs the published skill

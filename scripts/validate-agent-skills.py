@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import hashlib
+import json
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 GIT_SKILL_IDS = ("git-publish", "pr-watch", "git-worktree")
 CORE_SKILL_IDS = (
     "chezmoi-dotfiles", "dotfiles-compat", "handoff", "unslop-code", "unslop-text", "unslop-ui"
-) + GIT_SKILL_IDS
+) + GIT_SKILL_IDS + ("shrooms",)
 OPENVIKING_SKILL_IDS = ("openviking-memory", "openviking-skills", "ov-experience-memory", "openviking-cleanup", "openviking-import")
 CAVEMAN_SKILL_IDS = ("caveman", "caveman-review")
 SKILL_IDS = CORE_SKILL_IDS + OPENVIKING_SKILL_IDS + CAVEMAN_SKILL_IDS
@@ -369,6 +370,22 @@ def render_template(root: Path, source: str, enabled_features: set[str]) -> str:
 def validate_external_contract(root: Path) -> list[str]:
     """Check exact pins, checksums, readonly mode, and AI gating."""
     errors: list[str] = []
+    shrooms_manifest = root / "home/.chezmoitemplates/shrooms-checksums"
+    shrooms_checksums = json.loads(shrooms_manifest.read_text(encoding="utf-8"))
+    shrooms_required = {"LICENSE", "MIXTURE.md", "SKILL.md", "almanac/README.md"}
+    if not shrooms_required <= shrooms_checksums.keys():
+        errors.append("Shrooms manifest is missing required files")
+    for path, checksum in shrooms_checksums.items():
+        if path not in shrooms_required and not re.fullmatch(
+            r"almanac/[a-z0-9-]+/(README\.md|data\.json)", path
+        ):
+            errors.append(f"Shrooms manifest includes an unexpected path: {path}")
+        if not re.fullmatch(r"[0-9a-f]{64}", checksum):
+            errors.append(f"Shrooms manifest has an invalid SHA-256: {path}")
+    shrooms_url = (
+        "https://raw.githubusercontent.com/xraymemory/shrooms.md/"
+        "f947c6e51a071a048b22827977c508e0b1952779/"
+    )
     upstream_experience = ".local/share/dotfiles/openviking/ov-experience-memory-upstream.md"
     disabled = tomllib.loads(render_template(root, "home/.chezmoiexternal.toml", set()))
     leaked = sorted(
@@ -388,6 +405,10 @@ def validate_external_contract(root: Path) -> list[str]:
             if key.startswith(".local/share/agent-skills/") or key == upstream_experience
         }
         expected = dict(EXPECTED_EXTERNALS)
+        expected.update({
+            f".local/share/agent-skills/shrooms/{path}": (shrooms_url + path, checksum)
+            for path, checksum in shrooms_checksums.items()
+        })
         if feature == "openviking":
             expected.update(OPENVIKING_EXTERNALS)
         if feature == "opencode":

@@ -14,8 +14,14 @@
 | `unslop-code`, `unslop-text`, `unslop-ui` | `JCarterJohnson/vibecoded-design-tells` commit `f7c4aefc2c797a66e55b49354a93917ab60d33ac` | `22e20121c59cb4f3a72d0bcc1bf7df7a71ff09a0d32eb7d0f6fb5d181d7b8d9a` | MIT for code and associated skill files; upstream excludes harvested text from that grant |
 | `git-publish`, `pr-watch`, `git-worktree` | Adapted from `EveryInc/compound-engineering-plugin` commit `51aa537383744736eb8ad30468d34420e9fb8ea8` | `9f7e77976ff8abb54ca58d5f2b851e95b69e1a9e5701efb762897dd7dc263455` | MIT, copyright 2025 Every |
 
-Each fetched file has its own SHA-256 in
-`home/.chezmoiexternal.toml`. The `prose-check` CLI beside these skills adapts
+Shrooms comes from `xraymemory/shrooms.md` at commit
+`f947c6e51a071a048b22827977c508e0b1952779`, archive SHA-256
+`65d8f8894d7b2d03abdf136bf0aba03c43360fc63aba21463ac3673cc3f42e8e`.
+The skill and mixture are MIT; the almanac's figures and data are CC BY-SA 4.0.
+The almanac index carries the upstream attribution.
+
+Each fetched file has its own SHA-256 in `home/.chezmoiexternal.toml` or, for
+Shrooms, `home/.chezmoitemplates/shrooms-checksums`. The `prose-check` CLI adapts
 nine detectable patterns from `blader/humanizer` v3.0.0, commit
 `9862685f575c65a8247f90369951df1b3416e3d6` (MIT, copyright 2025 Siqi Chen); its
 header carries that notice and no Humanizer file is installed. Its Vale backend
