@@ -509,8 +509,8 @@ the [agent workspace](#agent-workspace) instead of a temp directory. Dedicated
 search tools remain preferred.
 Selecting OpenViking adds find-before-local-loaders guidance; see
 [OpenViking memory](openviking.md#review-and-clean-up-memories).
-Existing local instructions stay intact. These are agent instructions, not
-shell aliases or a change to third-party scripts. A normal apply updates them;
+In conversation, `oc` means OpenChamber and `oc2` means OpenCode.
+Existing local instructions stay intact. A normal apply updates the managed rules;
 source edits alone do not change an already installed configuration.
 Its OpenCode config merge adds Plan handoff access for three roots without
 replacing unrelated local Plan rules: `~/.local/share/agent-handoffs`,
