@@ -8,6 +8,7 @@ merge script. It injects the top-level `notify` (tmux hook) and `tui.notificatio
 sub-feature ON (statusline off) and assert the notify-merge behavior. A separate
 render asserts the exact themed statusline fields.
 """
+import json
 import os
 import subprocess
 import sys
@@ -15,8 +16,11 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+import pytest
+
 TMPL = Path(__file__).parent.parent / "home" / "dot_codex" / "modify_private_config.toml.tmpl"
 HOOK = os.path.expanduser("~/.codex/hooks/notify-tmux.sh")
+CLIENT = "/Apps/Codex Computer Use.app/Contents/MacOS/SkyComputerUseClient"
 NOTIFS = ["agent-turn-complete", "approval-requested"]
 STATUS_ITEMS = [
     "model-with-reasoning",
@@ -88,6 +92,36 @@ def test_idempotent_second_run():
     first = run_script("").stdout
     second = run_script(first).stdout
     assert first == second
+
+
+def test_computer_use_forwarding_to_tmux_survives_apply():
+    script = _render(codex_hooks=True, statusline=True)
+    wrapper = [CLIENT, "turn-ended", "--previous-notify", json.dumps([HOOK])]
+    existing = f'model = "local"\n\nnotify = {json.dumps(wrapper)}\n'
+    result = run_script(existing, script)
+    assert result.returncode == 0
+    assert result.stdout.endswith(existing)
+    data = tomllib.loads(result.stdout)
+    assert data["notify"] == wrapper
+    assert data["tui"]["notifications"] == NOTIFS
+    assert data["tui"]["status_line"] == STATUS_ITEMS
+    assert run_script(result.stdout, script).stdout == result.stdout
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        [CLIENT, "turn-ended", "--previous-notify", json.dumps(["/old/path"])],
+        [CLIENT, "turn-ended", "--previous-notify", "invalid JSON"],
+        [CLIENT, "turn-ended", "--previous-notify", json.dumps([HOOK, "extra"])],
+        [CLIENT, "other-event", "--previous-notify", json.dumps([HOOK])],
+        ["/other/client", "turn-ended", "--previous-notify", json.dumps([HOOK])],
+    ],
+)
+def test_only_computer_use_forwarding_the_exact_hook_is_preserved(command):
+    result = run_script("notify = " + json.dumps(command) + "\n")
+    assert result.returncode == 0
+    assert tomllib.loads(result.stdout)["notify"] == [HOOK]
 
 
 def test_preserves_existing_tables():

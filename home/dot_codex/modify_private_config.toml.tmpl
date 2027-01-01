@@ -14,11 +14,29 @@
 # TUI keys are emitted INSIDE an existing bare [tui] table when one exists, else as
 # top-level `tui.<key>` dotted keys (which coexist with Codex's [tui.subtable]
 # headers). The file is managed when EITHER sub-feature is on (see .chezmoiignore).
+import json
 import os
 import re
 import sys
 
 HOOK = os.path.expanduser("~/.codex/hooks/notify-tmux.sh")
+
+
+def computer_use_forwards_to_tmux(value):
+    # Computer Use writes a one-line array and encodes the previous command as JSON.
+    try:
+        command = json.loads(value)
+        return (
+            isinstance(command, list)
+            and len(command) == 4
+            and all(isinstance(arg, str) for arg in command)
+            and os.path.basename(command[0]) == "SkyComputerUseClient"
+            and command[1:3] == ["turn-ended", "--previous-notify"]
+            and json.loads(command[3]) == [HOOK]
+        )
+    except json.JSONDecodeError:
+        return False
+
 
 # What we inject, decided at render time by the component gates.
 notify_line = None
@@ -62,7 +80,9 @@ kept = []
 for line in head:
     m = key_re.match(line)
     if m and m.group(1) in strip_top:
-        continue
+        if m.group(1) != "notify" or not computer_use_forwards_to_tmux(line[m.end():]):
+            continue
+        notify_line = None  # Keep the wrapper in place and skip the direct hook.
     kept.append(line)
 while kept and kept[0].strip() == "":
     kept.pop(0)
