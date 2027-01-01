@@ -89,6 +89,10 @@ untouched.
 Codex uses the same hook through `~/.codex/config.toml`. Its
 `modify_private_config.toml.tmpl`, gated by
 `ai > codex_hooks`, registers it for `agent-turn-complete`.
+Codex Computer Use writes a single-line `notify` array that runs
+`SkyComputerUseClient turn-ended`. If `--previous-notify` contains the
+managed `notify-tmux.sh` command, `chezmoi apply` keeps that wrapper in
+place. Otherwise the merge sets `notify` to the tmux hook directly.
 
 Codex does not send approval events to the external notify program. The merge
 also enables its native `approval-requested` notification, but that alert is
